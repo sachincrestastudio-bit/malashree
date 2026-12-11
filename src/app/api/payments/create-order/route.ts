@@ -61,7 +61,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "No valid items found in cart." }, { status: 400 });
     }
 
-    const reqOrigin = req.headers.get("origin") || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    const fwdHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+    const fwdProto = req.headers.get("x-forwarded-proto") || (fwdHost?.includes("localhost") ? "http" : "https");
+    const reqOrigin =
+      req.headers.get("origin") ||
+      (fwdHost ? `${fwdProto}://${fwdHost}` : null) ||
+      process.env.NEXT_PUBLIC_APP_URL ||
+      "http://localhost:3000";
 
     // 3. Create Cashfree PG order + pending Transaction
     const paymentOrder = await PaymentService.createPaymentOrder(

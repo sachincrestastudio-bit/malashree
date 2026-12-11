@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { motion } from "motion/react";
@@ -23,7 +23,7 @@ import {
 import { Header } from "@/components/Header";
 import { BillSummaryDrawer } from "@/components/BillSummaryDrawer";
 import { useStore } from "@/lib/store";
-import { getAssignedKitchenDetails, matchAddressToKitchen, findNearestKitchenAndAssign } from "@/actions/kitchen";
+import { getAssignedKitchenDetails, findNearestKitchenAndAssign } from "@/actions/kitchen";
 import { requestGPSLocation } from "@/services/client/LocationService";
 import { getKitchenMenu } from "@/actions/menu";
 import { syncCartWithServer, getCartDishDetails } from "@/actions/cart";
@@ -44,8 +44,10 @@ export default function CheckoutPage() {
 
   const [dbDishes, setDbDishes] = useState<any[]>([]);
   const [kitchenDetails, setKitchenDetails] = useState<any>(null);
-  const [matchingAddress, setMatchingAddress] = useState(false);
-  const [addressMatchNote, setAddressMatchNote] = useState<string | null>(null);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsReady, setGpsReady] = useState(false);
+  const [gpsNote, setGpsNote] = useState<string | null>(null);
+  const hasRequestedGps = useRef(false);
   const [pay, setPay] = useState<string>("upi");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -169,44 +171,6 @@ export default function CheckoutPage() {
     };
   }, [branchId, userLocation?.kitchenId]);
 
-  const handleMatchDeliveryAddress = async () => {
-    const query = deliveryAddress.trim();
-    if (!query) return;
-    setMatchingAddress(true);
-    setAddressMatchNote(null);
-    const res: any = await matchAddressToKitchen(query);
-    setMatchingAddress(false);
-
-    if (res?.success && res?.nearestKitchen) {
-      const nk = res.nearestKitchen;
-      const code = nk.code || nk.id;
-      resolveLocation(code);
-      setUserLocation({
-        lat: res.resolvedLat || nk.latitude,
-        lng: res.resolvedLng || nk.longitude,
-        distanceKm: nk.distanceKm,
-        etaMin: nk.etaMin,
-        kitchenName: nk.name,
-        kitchenId: nk.id,
-        branchCode: nk.code,
-        isOutsideDeliveryArea: Boolean(res.isOutsideDeliveryArea),
-        label: res.resolvedLabel || query,
-      });
-      setKitchenDetails({
-        _id: nk.id,
-        name: nk.name,
-        code: nk.code,
-        area: nk.area,
-        address: nk.address,
-      });
-      setAddressMatchNote(
-        `Matched ${nk.name} (${nk.distanceKm} km away · ~${nk.etaMin} mins)`
-      );
-    } else if (res?.error) {
-      setAddressMatchNote(res.error);
-    }
-  };
-
   useEffect(() => {
     let mounted = true;
     getKitchenMenu(branchId).then((menu) => {
@@ -270,12 +234,13 @@ export default function CheckoutPage() {
   const total = Math.max(0, subtotal + packaging + delivery + platformFee + gst - discount);
   const coupon = cartTotals?.couponCode || null;
 
-  const handleUseGpsLocation = async () => {
-    setMatchingAddress(true);
-    setAddressMatchNote(null);
+  const handleUseGpsLocation = useCallback(async () => {
+    setGpsLoading(true);
+    setGpsReady(false);
+    setGpsNote(null);
     try {
       const coords = await requestGPSLocation();
-      const res: any = await findNearestKitchenAndAssign(coords.latitude, coords.longitude);
+      const res = await findNearestKitchenAndAssign(coords.latitude, coords.longitude);
       if (res?.success && res?.nearestKitchen) {
         const nk = res.nearestKitchen;
         const code = nk.code || nk.id;
@@ -289,7 +254,7 @@ export default function CheckoutPage() {
           kitchenId: nk.id,
           branchCode: nk.code,
           isOutsideDeliveryArea: Boolean(res.isOutsideDeliveryArea),
-          label: nk.area || deliveryAddress || "Current GPS Location",
+          label: nk.area || "Current GPS Location",
         });
         setKitchenDetails({
           _id: nk.id,
@@ -298,20 +263,41 @@ export default function CheckoutPage() {
           area: nk.area,
           address: nk.address,
         });
-        setAddressMatchNote(
-          `GPS locked (${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}) -> Matched ${nk.name} (${nk.distanceKm} km away)`
+        setGpsReady(true);
+        setGpsNote(
+          `GPS locked (${coords.latitude.toFixed(6)}, ${coords.longitude.toFixed(6)}) · Nearest branch: ${nk.name}`,
         );
       } else {
-        setAddressMatchNote(res?.error || "Could not match nearest kitchen for GPS coordinates.");
+        setGpsNote(res?.error || "Could not match nearest kitchen for GPS coordinates.");
       }
-    } catch (err: any) {
-      setAddressMatchNote(err?.message || "GPS permission denied or unavailable.");
+    } catch (err) {
+      setGpsNote(err instanceof Error ? err.message : "GPS permission denied or unavailable.");
     } finally {
-      setMatchingAddress(false);
+      setGpsLoading(false);
     }
-  };
+  }, [resolveLocation, setUserLocation]);
+
+  useEffect(() => {
+    if (hasRequestedGps.current) return;
+    hasRequestedGps.current = true;
+    void handleUseGpsLocation();
+  }, [handleUseGpsLocation]);
 
   const handlePlaceOrder = async () => {
+    const latestLoc = useStore.getState().userLocation;
+    if (
+      !gpsReady ||
+      typeof latestLoc?.lat !== "number" ||
+      !Number.isFinite(latestLoc.lat) ||
+      typeof latestLoc.lng !== "number" ||
+      !Number.isFinite(latestLoc.lng)
+    ) {
+      setError(
+        "Precise GPS location is required to place your order. Please allow location access and retry.",
+      );
+      return;
+    }
+
     if (pay === "cod") {
       setError("Cash on Delivery (COD) is currently unavailable. Please choose UPI, Card, or Net Banking via Cashfree.");
       return;
@@ -326,7 +312,6 @@ export default function CheckoutPage() {
     setError(null);
 
     const address = deliveryAddress.trim() || "Pimple Saudagar, Pune";
-    const latestLoc = useStore.getState().userLocation;
     const latestBranchId = useStore.getState().branchId;
     const deliveryPayload = {
       lat: latestLoc?.lat ?? null,
@@ -528,34 +513,35 @@ export default function CheckoutPage() {
                   type="text"
                   value={deliveryAddress}
                   onChange={(e) => setDeliveryAddress(e.target.value)}
-                  onBlur={handleMatchDeliveryAddress}
                   placeholder="Flat, House no, Building, Street, Area, Pincode"
-                  className="flex-1 h-12 px-4 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-xs font-semibold text-[#0d261e] focus:outline-none focus:border-[#064e3b] focus:bg-white transition"
+                  className="flex-1 h-16 sm:h-14 px-4 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-sm sm:text-xs font-semibold text-[#0d261e] focus:outline-none focus:border-[#064e3b] focus:bg-white transition"
                 />
                 <div className="flex gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={handleUseGpsLocation}
-                    disabled={matchingAddress}
+                    onClick={() => void handleUseGpsLocation()}
+                    disabled={gpsLoading}
                     className="h-12 px-3.5 rounded-xl bg-white border border-[#064e3b]/30 text-[#064e3b] text-xs font-black hover:bg-emerald-50 transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                     title="Detect exact GPS latitude and longitude"
                   >
                     <LocateFixed className="size-3.5" />
-                    <span>GPS</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleMatchDeliveryAddress}
-                    disabled={matchingAddress}
-                    className="h-12 px-4 rounded-xl bg-[#064e3b] text-[#d4af37] text-xs font-black hover:bg-[#0a5c46] transition cursor-pointer disabled:opacity-50"
-                  >
-                    {matchingAddress ? "Matching..." : "Match Branch"}
+                    <span>
+                      {gpsLoading ? "Locating..." : gpsReady ? "Refresh GPS" : "Retry GPS"}
+                    </span>
                   </button>
                 </div>
               </div>
-              {typeof userLocation?.lat === "number" && typeof userLocation?.lng === "number" && (
-                <p className="text-[10px] font-mono text-[#064e3b] font-bold">
-                  Delivery Coordinates Ready for Pidge Map: {userLocation.lat.toFixed(5)}, {userLocation.lng.toFixed(5)}
+              {gpsReady &&
+                typeof userLocation?.lat === "number" &&
+                typeof userLocation?.lng === "number" && (
+                  <p className="text-[10px] font-mono text-[#064e3b] font-bold">
+                    Delivery Coordinates Ready for Pidge Map: {userLocation.lat.toFixed(6)},{" "}
+                    {userLocation.lng.toFixed(6)}
+                  </p>
+                )}
+              {gpsLoading && (
+                <p className="text-[11px] font-bold text-[#52635c]">
+                  Getting your precise GPS location and matching the nearest branch...
                 </p>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
@@ -592,8 +578,12 @@ export default function CheckoutPage() {
                 ({kitchenDetails?.area || userLocation?.label || "Pune"})
                 {userLocation?.distanceKm !== undefined ? ` · ${userLocation.distanceKm} km away` : ""}
               </p>
-              {addressMatchNote && (
-                <p className="text-[11px] font-bold text-[#064e3b]">{addressMatchNote}</p>
+              {gpsNote && (
+                <p
+                  className={`text-[11px] font-bold ${gpsReady ? "text-[#064e3b]" : "text-rose-700"}`}
+                >
+                  {gpsNote}
+                </p>
               )}
             </section>
 
@@ -746,7 +736,7 @@ export default function CheckoutPage() {
             <div className="hidden lg:block">
               <button
                 onClick={handlePlaceOrder}
-                disabled={loading}
+                disabled={loading || !gpsReady}
                 className="w-full py-4 rounded-2xl bg-[#064e3b] text-[#d4af37] font-black text-xs uppercase tracking-wider hover:bg-[#0a5c46] transition shadow-md flex items-center justify-center gap-2 border border-[#d4af37]/30 cursor-pointer disabled:opacity-60"
               >
                 {loading ? (
@@ -806,7 +796,7 @@ export default function CheckoutPage() {
 
           <button
             onClick={handlePlaceOrder}
-            disabled={loading}
+            disabled={loading || !gpsReady}
             className="px-8 py-3.5 rounded-2xl bg-[#064e3b] text-[#d4af37] font-black text-xs uppercase tracking-wider hover:bg-[#0a5c46] transition shadow-md flex items-center gap-2 disabled:opacity-60 cursor-pointer border border-[#d4af37]/30"
           >
             {loading ? (

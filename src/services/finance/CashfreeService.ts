@@ -13,23 +13,35 @@ export interface CashfreeOrderInput {
   notifyUrl?: string;
 }
 
+interface CashfreeOrderResponse {
+  cf_order_id?: string;
+  order_id?: string;
+  order_amount?: number;
+  order_currency?: string;
+  order_status?: string;
+  payment_session_id?: string;
+  message?: string;
+}
+
 export class CashfreeService {
   private static readonly API_VERSION = "2023-08-01";
 
   static async getConfig() {
-    let appId = process.env.CASHFREE_APP_ID || "";
-    let secretKey = process.env.CASHFREE_SECRET_KEY || "";
-    let envMode = (process.env.CASHFREE_ENV || "").toLowerCase();
-    let webhookSecret = process.env.CASHFREE_WEBHOOK_SECRET || "";
+    let appId = (process.env.CASHFREE_APP_ID || "").trim();
+    let secretKey = (process.env.CASHFREE_SECRET_KEY || "").trim();
+    let envMode = (process.env.CASHFREE_ENV || "").trim().toLowerCase();
+    let webhookSecret = (process.env.CASHFREE_WEBHOOK_SECRET || "").trim();
 
-    if (!appId || !secretKey) {
+    if (!appId || !secretKey || !envMode || !webhookSecret) {
       try {
         await connectToDatabase();
         const setting = (await SystemSetting.findOne().lean()) as any;
         if (setting) {
           if (!appId && setting.cashfreeAppId) appId = setting.cashfreeAppId;
           if (!secretKey && setting.cashfreeSecretKey) secretKey = setting.cashfreeSecretKey;
-          if (!envMode && setting.cashfreeEnv) envMode = String(setting.cashfreeEnv).toLowerCase();
+          if (!envMode && setting.cashfreeEnv) {
+            envMode = String(setting.cashfreeEnv).toLowerCase();
+          }
           if (!webhookSecret && setting.cashfreeWebhookSecret) {
             webhookSecret = setting.cashfreeWebhookSecret;
           }
@@ -37,6 +49,10 @@ export class CashfreeService {
       } catch (err) {
         console.warn("Cashfree config DB fallback notice:", err);
       }
+    }
+
+    if (!envMode) {
+      envMode = (process.env.CASHFREE_ENV || "sandbox").toLowerCase();
     }
 
     const isProduction = envMode === "production" || envMode === "prod";
@@ -105,9 +121,28 @@ export class CashfreeService {
       body: JSON.stringify(payload),
     });
 
-    const data = await res.json();
+    const responseText = await res.text();
+    let data: CashfreeOrderResponse | null = null;
+    try {
+      data = responseText ? (JSON.parse(responseText) as CashfreeOrderResponse) : null;
+    } catch {
+      if (res.ok) {
+        throw new Error("Cashfree returned an invalid response while creating the payment order.");
+      }
+    }
+
     if (!res.ok) {
-      throw new Error(data?.message || `Cashfree create order failed (${res.status})`);
+      const gatewayMessage =
+        typeof data?.message === "string" ? data.message : responseText.trim().slice(0, 300);
+      throw new Error(
+        gatewayMessage
+          ? `Cashfree create order failed (${res.status}): ${gatewayMessage}`
+          : `Cashfree create order failed (${res.status})`,
+      );
+    }
+
+    if (typeof data?.order_id !== "string" || typeof data.payment_session_id !== "string") {
+      throw new Error("Cashfree response did not include the order ID and payment session.");
     }
 
     return {
@@ -129,18 +164,16 @@ export class CashfreeService {
   static async verifyOrderPayment(orderId: string) {
     const config = await this.getConfig();
 
-    if (!config.hasKeys && orderId.startsWith("MAL-") || orderId.startsWith("cf_") || !config.hasKeys) {
-      if (!config.hasKeys) {
-        return {
-          isMock: true,
-          paid: true,
-          orderId,
-          orderStatus: "PAID",
-          cfPaymentId: `cf_pay_mock_${Date.now()}`,
-          paymentMethod: "upi",
-          raw: { order_id: orderId, order_status: "PAID", mock: true },
-        };
-      }
+    if (!config.hasKeys) {
+      return {
+        isMock: true,
+        paid: true,
+        orderId,
+        orderStatus: "PAID",
+        cfPaymentId: `cf_pay_mock_${Date.now()}`,
+        paymentMethod: "upi",
+        raw: { order_id: orderId, order_status: "PAID", mock: true },
+      };
     }
 
     const [orderRes, paymentsRes] = await Promise.all([
