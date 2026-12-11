@@ -244,9 +244,9 @@ export const BRANCHES: Branch[] = [
     menu: pimpleMenu,
   },
   {
-    id: "chinchwad",
-    name: "Malashree Chinchwad",
-    area: "Chinchwad",
+    id: "chinchwad-station",
+    name: "Malashree Chinchwad Station Kitchen",
+    area: "Chinchwad Station",
     tagline: "Budget combos & thalis",
     vibe: "Lunch hour, sorted. Combos that show up fast.",
     distanceKm: 3.4,
@@ -261,13 +261,29 @@ export const BRANCHES: Branch[] = [
     menu: chinchwadMenu,
   },
   {
+    id: "chinchwad-gaon",
+    name: "Malashree Chinchwad Gaon Kitchen",
+    area: "Chinchwad Gaon",
+    tagline: "Family meals & express combos",
+    vibe: "Hot pure veg meals across Thergaon & Chinchwad Gaon.",
+    distanceKm: 4.1,
+    etaMin: 24,
+    hero: img("photo-1567337710282-00832b415979"),
+    accent: "lime",
+    offers: [
+      { code: "LUNCH50", title: "₹50 off lunch", sub: "12–3 PM, weekdays" },
+    ],
+    featured: ["cw-1", "cw-3", "cw-4"],
+    menu: chinchwadMenu,
+  },
+  {
     id: "sangvi",
-    name: "Malashree Sangvi",
+    name: "Malashree Sangvi Kitchen",
     area: "Sangvi",
     tagline: "Chinese, snacks, late-night",
     vibe: "Open till 1 AM. Bring the cravings.",
     distanceKm: 5.1,
-    etaMin: 32,
+    etaMin: 25,
     hero: img("photo-1612929633738-8fe44f7ec841"),
     accent: "lime",
     offers: [
@@ -276,6 +292,38 @@ export const BRANCHES: Branch[] = [
     ],
     featured: ["sv-1", "sv-2", "sv-5"],
     menu: sangviMenu,
+  },
+  {
+    id: "pimpri",
+    name: "Malashree Pimpri Kitchen",
+    area: "Pimpri",
+    tagline: "Pure veg meals & family dining",
+    vibe: "Freshly cooked pure veg meals in the heart of Pimpri.",
+    distanceKm: 2.2,
+    etaMin: 22,
+    hero: img("photo-1565557623262-b51c2513a641"),
+    accent: "lime",
+    offers: [
+      { code: "FAMILY20", title: "Flat 20% off", sub: "On orders above ₹699" },
+    ],
+    featured: ["ps-1", "ps-3", "ps-5"],
+    menu: pimpleMenu,
+  },
+  {
+    id: "kalewadi",
+    name: "Malashree Kalewadi Kitchen",
+    area: "Kalewadi",
+    tagline: "Quick tiffins & North Indian specials",
+    vibe: "Fast express kitchen serving Kalewadi, Wakad & Rahatani.",
+    distanceKm: 1.5,
+    etaMin: 20,
+    hero: img("photo-1567337710282-00832b415979"),
+    accent: "lime",
+    offers: [
+      { code: "THALI10", title: "10% off thalis", sub: "Every single day" },
+    ],
+    featured: ["cw-1", "cw-3", "cw-4"],
+    menu: chinchwadMenu,
   },
 ];
 
@@ -493,7 +541,15 @@ export const CATEGORIES = [
 
 export const getBranch = (id?: string): Branch => {
   if (!id) return BRANCHES[0];
-  const b = BRANCHES.find((b) => b.id === id || b.area?.toLowerCase() === id?.toLowerCase());
+  const lower = id.toLowerCase();
+  const b =
+    BRANCHES.find(
+      (b) =>
+        b.id === lower ||
+        b.area?.toLowerCase() === lower ||
+        b.name.toLowerCase() === lower ||
+        (lower === "chinchwad" && b.id === "chinchwad-station")
+    );
   const selected = b || BRANCHES[0];
   return {
     ...selected,

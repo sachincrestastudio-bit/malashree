@@ -2,6 +2,7 @@ import { connectToDatabase } from "../../database/mongoose";
 import { Order } from "../../models/Order";
 import { DeliveryAuditLog } from "../../models/DeliveryAuditLog";
 import { EventBusService } from "../realtime/EventBusService";
+import { PickupOtpService } from "./PickupOtpService";
 
 export class AssignmentService {
   /**
@@ -18,6 +19,14 @@ export class AssignmentService {
       .populate("customer", "name phone")
       .populate("kitchen", "name location")
       .lean();
+
+    for (const o of orders as any[]) {
+      if (o.orderStatus === "ready" && !o.pickupOtp) {
+        const ensured = await PickupOtpService.ensurePickupOtp(o._id.toString());
+        o.pickupOtp = ensured.pickupOtp;
+        o.pickupOtpGeneratedAt = ensured.pickupOtpGeneratedAt;
+      }
+    }
 
     return JSON.parse(JSON.stringify(orders));
   }
@@ -64,6 +73,10 @@ export class AssignmentService {
 
     const order = await Order.findOne({ _id: orderId, driverId });
     if (!order) throw new Error("Order not found or not assigned to you");
+
+    if (!order.pickupOtpVerified) {
+      throw new Error("Pickup OTP must be verified by kitchen staff before starting delivery.");
+    }
 
     const previousStatus = order.orderStatus;
     order.orderStatus = "out_for_delivery";

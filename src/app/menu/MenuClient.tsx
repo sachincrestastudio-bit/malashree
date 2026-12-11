@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
   Search,
@@ -54,16 +54,21 @@ export default function MenuClient({
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
+  const [visibleDishLimit, setVisibleDishLimit] = useState(32);
+  const initialBranchRef = useRef(branchId);
 
-  // Re-fetch when branchId or search changes
+  // Only re-fetch from server when the user actually switches branch (or if SSR passed empty dishes)
   useEffect(() => {
+    if (initialDishes.length > 0 && branchId === initialBranchRef.current) {
+      return;
+    }
+    initialBranchRef.current = branchId;
+
     let mounted = true;
     const loadDishes = async () => {
       setLoading(true);
       try {
-        const data = search.trim()
-          ? await searchKitchenMenu(search, branchId)
-          : await getKitchenMenu(branchId);
+        const data = await getKitchenMenu(branchId);
         if (mounted && data && data.length > 0) {
           setDbDishes(data);
         }
@@ -74,12 +79,11 @@ export default function MenuClient({
       }
     };
 
-    const timer = setTimeout(loadDishes, search.trim() ? 250 : 0);
+    loadDishes();
     return () => {
       mounted = false;
-      clearTimeout(timer);
     };
-  }, [branchId, search]);
+  }, [branchId, initialDishes.length]);
 
   // Sync cart totals with server
   useEffect(() => {
@@ -127,16 +131,23 @@ export default function MenuClient({
     });
   }, [dbDishes, selectedCategory, search]);
 
-  // Group dishes by category if "All" is selected
-  const groupedDishes = useMemo(() => {
+  // Group dishes by category if "All" is selected (capped initially on "All" for fast mobile paint)
+  const dishesToGroup = useMemo(() => {
+    if (selectedCategory !== "All" || search.trim()) {
+      return filteredDishes;
+    }
+    return filteredDishes.slice(0, visibleDishLimit);
+  }, [filteredDishes, selectedCategory, search, visibleDishLimit]);
+
+  const displayedGroups = useMemo(() => {
     if (selectedCategory !== "All") {
-      return [{ categoryName: selectedCategory, items: filteredDishes }];
+      return [{ categoryName: selectedCategory, items: dishesToGroup }];
     }
 
     const groups: { categoryName: string; items: MenuItemData[] }[] = [];
     const categoryMap = new Map<string, MenuItemData[]>();
 
-    for (const d of filteredDishes) {
+    for (const d of dishesToGroup) {
       const cat = d.category || "Main Course";
       if (!categoryMap.has(cat)) {
         categoryMap.set(cat, []);
@@ -149,7 +160,9 @@ export default function MenuClient({
     }
 
     return groups;
-  }, [filteredDishes, selectedCategory]);
+  }, [dishesToGroup, selectedCategory]);
+
+  const hiddenDishCount = Math.max(0, filteredDishes.length - dishesToGroup.length);
 
   const cartCount = cart.reduce((sum, i) => sum + i.qty, 0);
   const cartTotal = cart.reduce((sum, i) => {
@@ -161,7 +174,7 @@ export default function MenuClient({
     <div className="min-h-screen bg-[#fbf9f4] text-[#0d261e] font-sans antialiased pb-32">
       <Header />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6 animate-page-enter">
         {/* Restaurant Cover & Info Masthead */}
         <section className="bg-white rounded-3xl p-6 border border-[#e6e2d8] shadow-2xs">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -319,7 +332,7 @@ export default function MenuClient({
 
           {/* Right Main Column: Dish Cards Feed */}
           <section className="lg:col-span-9 space-y-8">
-            {groupedDishes.map((group) => (
+            {displayedGroups.map((group) => (
               <div key={group.categoryName} className="space-y-4">
                 <div className="flex items-center justify-between pb-2 border-b border-[#e6e2d8]">
                   <h3 className="text-base sm:text-lg font-black text-[#0d261e] tracking-tight flex items-center gap-2">
@@ -338,7 +351,7 @@ export default function MenuClient({
                     return (
                       <div
                         key={dish.id}
-                        className="bg-white rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 border border-[#e6e2d8] shadow-2xs flex flex-col justify-between hover:border-[#d4af37] transition group hover:shadow-sm"
+                        className="dish-card-opt bg-white rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 border border-[#e6e2d8] shadow-2xs flex flex-col justify-between hover:border-[#d4af37] transition group hover:shadow-sm"
                       >
                         {/* Photo Container */}
                         <div className="relative w-full aspect-4/3 rounded-xl sm:rounded-2xl overflow-hidden bg-gray-100 mb-2 sm:mb-3">
@@ -347,6 +360,7 @@ export default function MenuClient({
                             alt={dish.name}
                             className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                             loading="lazy"
+                            decoding="async"
                           />
 
                           {/* Pure Veg Badge Overlay */}
@@ -429,6 +443,23 @@ export default function MenuClient({
                 </div>
               </div>
             ))}
+
+            {hiddenDishCount > 0 && (
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                <button
+                  onClick={() => setVisibleDishLimit((n) => n + 40)}
+                  className="px-6 py-3 rounded-2xl bg-white border border-[#064e3b] text-[#064e3b] font-black text-xs uppercase tracking-wider hover:bg-[#064e3b] hover:text-[#d4af37] transition shadow-2xs cursor-pointer"
+                >
+                  Load More Dishes ({hiddenDishCount} remaining)
+                </button>
+                <button
+                  onClick={() => setVisibleDishLimit(filteredDishes.length)}
+                  className="px-6 py-3 rounded-2xl bg-[#064e3b] text-[#d4af37] font-black text-xs uppercase tracking-wider hover:bg-[#0a5c46] transition shadow-xs border border-[#d4af37]/30 cursor-pointer"
+                >
+                  Show All {filteredDishes.length} Dishes
+                </button>
+              </div>
+            )}
           </section>
         </div>
       </main>

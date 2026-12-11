@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Providers } from "./providers";
-import { LocationModal } from "@/components/LocationModal";
 import { FloatingDock } from "@/components/FloatingDock";
+import { NavigationProgress } from "@/components/NavigationProgress";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -30,7 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <Providers>
-          <LocationModal />
+          <NavigationProgress />
           {children}
           <FloatingDock />
         </Providers>

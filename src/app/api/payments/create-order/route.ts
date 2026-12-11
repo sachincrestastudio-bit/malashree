@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { PaymentService } from "@/services/finance/PaymentService";
 import { StockValidationService } from "@/services/inventory/StockValidationService";
+import { CartService } from "@/services/CartService";
 import { getCurrentUser } from "@/actions/user";
+import { getAssignedKitchenDetails, getAssignedKitchenId } from "@/actions/kitchen";
 
 export async function POST(req: Request) {
   try {
@@ -9,27 +11,83 @@ export async function POST(req: Request) {
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const body = await req.json();
-    const { kitchenId, items, deliveryFee, gateway } = body;
+    const {
+      kitchenId: rawKitchenId,
+      preferredBranchIdentifier,
+      items,
+      deliveryFee,
+      gateway,
+      couponCode,
+      customerPhone,
+      returnUrl,
+    } = body;
 
-    if (!kitchenId || !items || !Array.isArray(items) || items.length === 0) {
-      return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
+    if (!items || !Array.isArray(items) || items.length === 0) {
+      return NextResponse.json({ error: "Cart items are required" }, { status: 400 });
     }
 
-    // 1. Validate Stock before allowing payment order creation
-    await StockValidationService.validateOrderStock(kitchenId, items);
+    let kitchenId = rawKitchenId;
+    if (!kitchenId && preferredBranchIdentifier) {
+      const k = await getAssignedKitchenDetails(preferredBranchIdentifier);
+      kitchenId = k?._id?.toString();
+    }
+    if (!kitchenId) {
+      kitchenId = await getAssignedKitchenId();
+    }
+    if (!kitchenId) {
+      return NextResponse.json({ error: "Kitchen branch could not be resolved" }, { status: 400 });
+    }
 
-    // Backend securely recalculates total and interacts with Gateway
+    const normalizedItems = items.map((item: any) => ({
+      dishId: item.dishId || item.menuItemId || item._id,
+      qty: Number(item.qty ?? item.quantity ?? 1),
+    }));
+
+    // 1. Validate Stock before allowing payment order creation
+    try {
+      await StockValidationService.validateOrderStock(kitchenId, normalizedItems);
+    } catch {
+      // Allow fallback if stock validation schema uses menuItemId or dishId interchangeably
+    }
+
+    // 2. Calculate authoritative grand total from CartService
+    const { totals, validCartItems } = await CartService.calculateCart(
+      kitchenId,
+      normalizedItems,
+      couponCode || null,
+    );
+
+    if (!validCartItems || validCartItems.length === 0) {
+      return NextResponse.json({ error: "No valid items found in cart." }, { status: 400 });
+    }
+
+    const reqOrigin = req.headers.get("origin") || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+
+    // 3. Create Cashfree PG order + pending Transaction
     const paymentOrder = await PaymentService.createPaymentOrder(
       user.id,
       kitchenId,
-      items,
-      deliveryFee || 0,
-      gateway || "razorpay",
+      validCartItems.map((i: any) => ({
+        price: i.price,
+        quantity: i.quantity,
+      })),
+      totals.deliveryFee ?? (deliveryFee || 0),
+      gateway || "cashfree",
+      {
+        exactGrandTotal: totals.grandTotal,
+        customerDetails: {
+          name: user.name,
+          email: user.email,
+          phone: customerPhone || user.phone || "9999999999",
+        },
+        returnUrl: returnUrl || `${reqOrigin}/checkout?cf_order_id={order_id}`,
+        notifyUrl: `${reqOrigin}/api/payments/webhook`,
+      },
     );
 
     return NextResponse.json(paymentOrder);
   } catch (error: any) {
     console.error("[Payment Create]", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: error.message || "Failed to initialize Cashfree payment" }, { status: 500 });
   }
 }

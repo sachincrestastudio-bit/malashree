@@ -8,6 +8,7 @@ import { getCurrentUser } from "./user";
 import { hashPassword } from "@/utils/password";
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "./authGuard";
+import { invalidateCache } from "@/lib/serverCache";
 
 export const createKitchen = async (data: {
   name: string;
@@ -70,6 +71,7 @@ export const createKitchen = async (data: {
       }
     }
 
+    invalidateCache("kitchen:");
     revalidatePath("/admin/kitchens");
     revalidatePath("/kitchen/dashboard");
     revalidatePath("/branches");
@@ -96,6 +98,7 @@ export const updateKitchenStatus = async (
     await requireAdmin();
     await connectToDatabase();
     await Kitchen.findByIdAndUpdate(id, { status });
+    invalidateCache("kitchen:");
     revalidatePath("/admin/kitchens");
     revalidatePath("/kitchen/dashboard");
     revalidatePath("/branches");
@@ -135,6 +138,7 @@ export const updateKitchen = async (
       location: { type: "Point", coordinates: [lng, lat] },
     });
 
+    invalidateCache("kitchen:");
     revalidatePath("/admin/kitchens");
     revalidatePath("/kitchen/dashboard");
     revalidatePath("/branches");
@@ -150,6 +154,7 @@ export const deleteKitchen = async (id: string) => {
     await requireAdmin();
     await connectToDatabase();
     await Kitchen.findByIdAndUpdate(id, { deletedAt: new Date(), status: "inactive" });
+    invalidateCache("kitchen:");
     revalidatePath("/admin/kitchens");
     revalidatePath("/kitchen/dashboard");
     revalidatePath("/branches");
@@ -251,6 +256,7 @@ export const setBranchCredentials = async (
       manager = newManager;
     }
 
+    invalidateCache("kitchen:");
     revalidatePath("/admin/kitchens");
     revalidatePath("/admin/managers");
     revalidatePath("/kitchen/dashboard");

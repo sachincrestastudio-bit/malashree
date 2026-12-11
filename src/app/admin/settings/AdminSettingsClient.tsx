@@ -429,6 +429,97 @@ export default function AdminSettingsClient({ initialSettings }: Props) {
               />
             </div>
           </div>
+
+          <div className="pt-4 border-t border-gray-100 space-y-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="font-black text-sm text-[#0d261e] flex items-center gap-2">
+                  <Key className="size-4 text-[#064e3b]" /> Cashfree Payment Gateway
+                </h4>
+                <p className="text-xs text-[#52635c] mt-0.5">
+                  Configure Cashfree PG API credentials (leave blank to run in local sandbox demo mode).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, cashfreeEnabled: !(form.cashfreeEnabled ?? true) })}
+                className="cursor-pointer"
+              >
+                {form.cashfreeEnabled ?? true ? (
+                  <ToggleRight className="size-8 text-[#064e3b]" />
+                ) : (
+                  <ToggleLeft className="size-8 text-gray-400" />
+                )}
+              </button>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-6">
+              <div>
+                <label className="block text-xs font-bold text-[#0d261e] mb-2">
+                  Cashfree Environment
+                </label>
+                <select
+                  value={form.cashfreeEnv || "sandbox"}
+                  onChange={(e) => setForm({ ...form, cashfreeEnv: e.target.value })}
+                  className="w-full h-12 px-4 bg-[#fbf9f4] border border-[#e6e2d8] focus:border-[#064e3b] outline-none text-xs font-bold text-[#0d261e] rounded-xl"
+                >
+                  <option value="sandbox">Sandbox (Testing)</option>
+                  <option value="production">Production (Live)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#0d261e] mb-2">
+                  Cashfree App ID (Client ID)
+                </label>
+                <input
+                  type="text"
+                  value={form.cashfreeAppId || ""}
+                  onChange={(e) => setForm({ ...form, cashfreeAppId: e.target.value })}
+                  placeholder="TEST... or CF..."
+                  className="w-full h-12 px-4 bg-[#fbf9f4] border border-[#e6e2d8] focus:border-[#064e3b] outline-none text-xs font-bold text-[#0d261e] rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#0d261e] mb-2">
+                  Cashfree Secret Key
+                </label>
+                <input
+                  type="password"
+                  value={form.cashfreeSecretKey || ""}
+                  onChange={(e) => setForm({ ...form, cashfreeSecretKey: e.target.value })}
+                  placeholder="cfsk_ma_..."
+                  className="w-full h-12 px-4 bg-[#fbf9f4] border border-[#e6e2d8] focus:border-[#064e3b] outline-none text-xs font-bold text-[#0d261e] rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#0d261e] mb-2">
+                  Cashfree Webhook Secret (Optional)
+                </label>
+                <input
+                  type="password"
+                  value={form.cashfreeWebhookSecret || ""}
+                  onChange={(e) => setForm({ ...form, cashfreeWebhookSecret: e.target.value })}
+                  placeholder="Optional (defaults to Secret Key)"
+                  className="w-full h-12 px-4 bg-[#fbf9f4] border border-[#e6e2d8] focus:border-[#064e3b] outline-none text-xs font-bold text-[#0d261e] rounded-xl"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-gray-100 space-y-3">
+            <h4 className="font-black text-sm text-[#0d261e] flex items-center gap-2">
+              <Globe className="size-4 text-[#064e3b]" /> Pidge Live Map & Webhook Setup
+            </h4>
+            <p className="text-xs text-[#52635c]">
+              Configure this callback URL in Pidge Dashboard (<b>Settings → Channel Integration</b>) so live rider coordinates and <code>track_code</code> map links push directly to your order pages:
+            </p>
+            <div className="px-4 py-3 bg-[#fbf9f4] border border-[#e6e2d8] rounded-xl text-xs font-mono font-bold text-[#064e3b] select-all">
+              {typeof window !== "undefined" ? `${window.location.origin}/api/webhooks/pidge` : "/api/webhooks/pidge"}
+            </div>
+          </div>
         </div>
       )}
     </form>

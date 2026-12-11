@@ -32,15 +32,26 @@ export class KitchenQueueService {
     })
       .sort({ createdAt: 1 }) // oldest first (FIFO)
       .populate("customer", "name phone")
+      .populate("driverId", "name phone")
       .lean();
 
-    return JSON.parse(JSON.stringify(orders)).map((t: any) => ({
-      ...t,
-      items: (t.items || []).map((i: any) => ({
-        ...i,
-        name: i.dishName || i.name || i.dish?.name || "Dish Item",
-      })),
-    }));
+    return JSON.parse(JSON.stringify(orders)).map((t: any) => {
+      const sanitized = { ...t };
+      const hasPickupOtp = Boolean(t.pickupOtp);
+      delete sanitized.pickupOtp;
+      return {
+        ...sanitized,
+        hasPickupOtp,
+        pickupOtpVerified: Boolean(t.pickupOtpVerified),
+        pickupOtpAttempts: t.pickupOtpAttempts || 0,
+        assignedDriverName: t.driverId?.name || t.pidgeRiderName || null,
+        assignedDriverPhone: t.driverId?.phone || t.pidgeRiderPhone || null,
+        items: (t.items || []).map((i: any) => ({
+          ...i,
+          name: i.dishName || i.name || i.dish?.name || "Dish Item",
+        })),
+      };
+    });
   }
 
   /**

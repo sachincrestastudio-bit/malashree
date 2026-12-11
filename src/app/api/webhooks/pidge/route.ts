@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { connectToDatabase } from "@/database/mongoose";
 import { Order } from "@/models/Order";
 
@@ -15,9 +16,16 @@ export async function POST(req: Request) {
 
     const fulfillment = body.fulfillment || {};
     const status = (fulfillment.status || body.status || "").toUpperCase();
-    const riderName = fulfillment.rider?.name || body.rider_name;
-    const riderPhone = fulfillment.rider?.mobile || body.rider_phone;
-    const trackCode = fulfillment.track_code;
+    const carrierName = fulfillment.channel?.name || body.carrier_name || null;
+    const riderName = fulfillment.rider?.name || fulfillment.driver?.name || body.rider_name;
+    const riderPhone =
+      fulfillment.rider?.mobile ||
+      fulfillment.rider?.phone ||
+      fulfillment.driver?.mobile ||
+      body.rider_phone;
+    const trackCode = fulfillment.track_code || body.track_code;
+    const directTrackUrl =
+      fulfillment.tracking_link || fulfillment.tracking_url || body.tracking_link || null;
 
     if (!pidgeOrderId && !sourceOrderId) {
       return NextResponse.json({ error: "Missing order identifier in webhook" }, { status: 400 });
@@ -50,15 +58,43 @@ export async function POST(req: Request) {
       newOrderStatus = "cancelled";
     }
 
+    const rawLat =
+      fulfillment.rider?.latitude ??
+      fulfillment.rider?.lat ??
+      fulfillment.location?.latitude ??
+      fulfillment.location?.lat ??
+      body.rider_lat;
+    const rawLng =
+      fulfillment.rider?.longitude ??
+      fulfillment.rider?.lng ??
+      fulfillment.location?.longitude ??
+      fulfillment.location?.lng ??
+      body.rider_lng;
+    const parsedLat = rawLat !== undefined && rawLat !== null ? Number(rawLat) : NaN;
+    const parsedLng = rawLng !== undefined && rawLng !== null ? Number(rawLng) : NaN;
+
     order.pidgeStatus = status || order.pidgeStatus;
     if (pidgeOrderId && !order.pidgeOrderId) order.pidgeOrderId = pidgeOrderId;
     if (riderName) order.pidgeRiderName = riderName;
     if (riderPhone) order.pidgeRiderPhone = riderPhone;
+    if (carrierName) order.pidgeCarrierName = carrierName;
+    if (trackCode) order.pidgeTrackCode = trackCode;
+    if (!Number.isNaN(parsedLat) && !Number.isNaN(parsedLng) && parsedLat !== 0 && parsedLng !== 0) {
+      order.pidgeDriverLat = parsedLat;
+      order.pidgeDriverLng = parsedLng;
+      order.pidgeDriverUpdatedAt = new Date();
+    }
 
-    if (trackCode && (!order.pidgeTrackingUrl || !order.pidgeTrackingUrl.includes(trackCode))) {
+    if (directTrackUrl) {
+      order.pidgeTrackingUrl = directTrackUrl;
+    } else if (trackCode) {
       const isDev = (process.env.PIDGE_API_URL || "").includes(".dev.");
       const baseTrack = isDev ? "https://tracking.dev.pidge.in" : "https://tracking.pidge.in";
-      order.pidgeTrackingUrl = `${baseTrack}/?track_code=${trackCode}`;
+      order.pidgeTrackingUrl = `${baseTrack}/?t=${encodeURIComponent(trackCode)}`;
+    } else if (order.pidgeOrderId && !order.pidgeTrackingUrl) {
+      const isDev = (process.env.PIDGE_API_URL || "").includes(".dev.");
+      const baseTrack = isDev ? "https://tracking.dev.pidge.in" : "https://tracking.pidge.in";
+      order.pidgeTrackingUrl = `${baseTrack}/?id=${encodeURIComponent(order.pidgeOrderId)}`;
     }
 
     order.orderStatus = newOrderStatus;
@@ -72,6 +108,12 @@ export async function POST(req: Request) {
     });
 
     await order.save();
+
+    try {
+      revalidatePath(`/orders/${order.orderNumber}/track`);
+      revalidatePath(`/orders/${order._id.toString()}/track`);
+      revalidatePath("/admin/orders");
+    } catch {}
 
     return NextResponse.json({
       success: true,

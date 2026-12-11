@@ -3,6 +3,7 @@ import { Order } from "../../models/Order";
 import { SystemSetting } from "../../models/SystemSetting";
 import { Kitchen } from "../../models/Kitchen";
 import { User } from "../../models/User";
+import { extractPincode, geocodePuneAddress } from "../../lib/geocoding";
 
 interface PidgeAddress {
   address: string;
@@ -15,6 +16,7 @@ interface PidgeAddress {
   name: string;
   phone: string;
   email?: string;
+  instructions?: string;
 }
 
 interface CreatePidgePayload {
@@ -24,14 +26,61 @@ interface CreatePidgePayload {
   dropoff: PidgeAddress;
   codAmount?: number;
   billAmount?: number;
+  pickupOtp?: string | null;
   items?: Array<{ dishName: string; price: number; quantity: number }>;
 }
 
 export class PidgeService {
   private static cachedToken: string | null = null;
   private static tokenExpiryTime: number = 0;
+  private static cachedConfigKey: string | null = null;
   private static lastLoginRawResponse: any = null;
   private static lastLoginHttpStatus: number | null = null;
+  private static trackingSyncCooldown: Map<string, number> = new Map();
+
+  static clearTokenCache() {
+    this.cachedToken = null;
+    this.tokenExpiryTime = 0;
+    this.cachedConfigKey = null;
+  }
+
+  /**
+   * Builds the public Pidge Live Map URL without prompting for phone/AWB.
+   * Pidge's tracking frontend (`tracking.pidge.in`) reads `?t=<trackCode>` or `?id=<pidgeOrderId>`.
+   */
+  static buildTrackingPortalUrl(opts: {
+    trackCode?: string | null;
+    pidgeOrderId?: string | null;
+    rawUrl?: string | null;
+    isDev?: boolean;
+  }): string | null {
+    const base = opts.isDev ? "https://tracking.dev.pidge.in" : "https://tracking.pidge.in";
+    if (opts.trackCode) {
+      return `${base}/?t=${encodeURIComponent(opts.trackCode)}`;
+    }
+    if (opts.rawUrl) {
+      if (opts.rawUrl.includes("?track_code=")) {
+        return opts.rawUrl.replace("?track_code=", "?t=");
+      }
+      return opts.rawUrl;
+    }
+    if (opts.pidgeOrderId) {
+      return `${base}/?id=${encodeURIComponent(opts.pidgeOrderId)}`;
+    }
+    return null;
+  }
+
+  static async getPublicConfigInfo() {
+    const config = await this.getConfig();
+    const isStaging = config.baseUrl.includes(".dev.");
+    return {
+      baseUrl: config.baseUrl,
+      username: config.username,
+      brandCode: config.brandCode,
+      channel: config.channel,
+      isStaging,
+    };
+  }
 
   private static async getConfig() {
     let apiUrl = process.env.PIDGE_API_URL || "";
@@ -80,6 +129,11 @@ export class PidgeService {
       return null;
     }
 
+    const configKey = `${config.baseUrl}::${config.username}`;
+    if (!forceRefresh && this.cachedToken && this.tokenExpiryTime > now && this.cachedConfigKey === configKey) {
+      return this.cachedToken;
+    }
+
     try {
       const res = await fetch(`${config.baseUrl}/v1.0/store/channel/vendor/login`, {
         method: "POST",
@@ -117,6 +171,7 @@ export class PidgeService {
       const token = data?.data?.token; // e.g. "Bearer c3Rrbjo0..."
       if (token) {
         this.cachedToken = token.startsWith("Bearer ") ? token : `Bearer ${token}`;
+        this.cachedConfigKey = configKey;
         // Cache token for 6 hours (standard expiration is 12-24 hours)
         this.tokenExpiryTime = now + 6 * 60 * 60 * 1000;
         return this.cachedToken;
@@ -406,12 +461,24 @@ export class PidgeService {
   static async createDeliveryTask(payload: CreatePidgePayload) {
     const config = await this.getConfig();
     const cleanPhone = (p?: string) => (p || "").replace(/[^0-9]/g, "").slice(-10) || "9876543210";
+    // Pidge user type 6 = aggregator (allows `brand`), type 4 = direct brand vendor (rejects `brand`)
+    const isAggregatorAccount = config.username.split("_")[1] === "6";
 
-    const pidgePayload = {
-      brand: {
-        code: config.brandCode,
-        name: config.brandName,
-      },
+    const totalQty = (payload.items || []).reduce((sum, i) => sum + (Number(i.quantity) || 1), 0) || 1;
+    const pickupInstr =
+      payload.pickup.instructions ||
+      `Malashree Kitchen Pickup Desk · Order #${payload.orderNumber}${payload.pickupOtp ? ` · Pickup OTP: ${payload.pickupOtp}` : ""}`;
+    const dropoffInstr = payload.dropoff.instructions || "Customer Doorstep Delivery";
+
+    const pidgePayload: Record<string, any> = {
+      ...(isAggregatorAccount
+        ? {
+            brand: {
+              code: config.brandCode,
+              name: config.brandName,
+            },
+          }
+        : {}),
       channel: config.channel,
       sender_detail: {
         address: {
@@ -423,7 +490,7 @@ export class PidgeService {
           pincode: payload.pickup.pincode || "411027",
           latitude: payload.pickup.lat,
           longitude: payload.pickup.lng,
-          instructions_to_reach: "Malashree Kitchen Pickup Desk",
+          instructions_to_reach: pickupInstr,
         },
         name: payload.pickup.name || config.brandName,
         mobile: cleanPhone(payload.pickup.phone),
@@ -446,7 +513,7 @@ export class PidgeService {
               pincode: payload.dropoff.pincode || "411027",
               latitude: payload.dropoff.lat,
               longitude: payload.dropoff.lng,
-              instructions_to_reach: "Customer Delivery",
+              instructions_to_reach: dropoffInstr,
             },
             name: payload.dropoff.name || "Valued Customer",
             mobile: cleanPhone(payload.dropoff.phone),
@@ -454,13 +521,13 @@ export class PidgeService {
           },
           packages: [
             {
-              label: "Meal Package",
-              quantity: 1,
-              dead_weight: 500,
-              volumetric_weight: 500,
-              length: 15,
-              breadth: 15,
-              height: 10,
+              label: `Order #${payload.orderNumber} (${totalQty} item${totalQty === 1 ? "" : "s"})`,
+              quantity: totalQty,
+              dead_weight: Math.max(300, totalQty * 250),
+              volumetric_weight: Math.max(200, totalQty * 200),
+              length: 5,
+              breadth: 5,
+              height: 4,
             },
           ],
           source_order_id: payload.orderNumber,
@@ -468,6 +535,14 @@ export class PidgeService {
           cod_amount: payload.codAmount || 0,
           bill_amount: payload.billAmount || 100,
           order_category: "food",
+          ...(payload.pickupOtp
+            ? {
+                notes: [
+                  { name: "pickup_otp", value: String(payload.pickupOtp) },
+                  { name: "pickup_branch", value: payload.pickup.name || "Malashree Kitchen" },
+                ],
+              }
+            : {}),
           products: (payload.items || []).map((item) => ({
             name: item.dishName,
             price: item.price,
@@ -501,6 +576,7 @@ export class PidgeService {
         if (pidgeOrderId) {
           // Immediately fetch the newly created order from Pidge to capture actual live status & fulfillment object
           let trackCode: string | null = null;
+          let directTrackUrl: string | null = null;
           let pidgeStatus: string | null = null;
           let riderName: string | null = null;
           let riderPhone: string | null = null;
@@ -520,17 +596,29 @@ export class PidgeService {
                 orderData?.fulfillment?.status ||
                 (orderData?.status ? String(orderData.status).toUpperCase() : null);
               trackCode = orderData?.fulfillment?.track_code || null;
-              riderName = orderData?.fulfillment?.rider?.name || null;
-              riderPhone = orderData?.fulfillment?.rider?.mobile || null;
+              directTrackUrl =
+                orderData?.fulfillment?.tracking_link ||
+                orderData?.fulfillment?.tracking_url ||
+                orderData?.tracking_link ||
+                null;
+              riderName =
+                orderData?.fulfillment?.rider?.name ||
+                orderData?.fulfillment?.driver?.name ||
+                null;
+              riderPhone =
+                orderData?.fulfillment?.rider?.mobile ||
+                orderData?.fulfillment?.rider?.phone ||
+                orderData?.fulfillment?.driver?.mobile ||
+                null;
             }
           } catch (e) {
             console.warn("Could not immediately fetch initial Pidge status:", e);
           }
 
-          // Pidge API only assigns `fulfillment.track_code` after carrier allocation — never fabricate a fallback URL if track_code is null.
           const isDev = config.baseUrl.includes(".dev.");
-          const trackingPortalBase = isDev ? "https://tracking.dev.pidge.in" : "https://tracking.pidge.in";
-          const trackingUrl = trackCode ? `${trackingPortalBase}/?track_code=${trackCode}` : null;
+          const trackingUrl =
+            directTrackUrl ||
+            this.buildTrackingPortalUrl({ trackCode, pidgeOrderId, isDev });
 
           return {
             success: true,
@@ -621,6 +709,153 @@ export class PidgeService {
   }
 
   /**
+   * Fetches latest status, Pidge tracking link (track_code), rider details, and live rider coordinates
+   * from Pidge for an active order (throttled to avoid excessive API calls during polling).
+   */
+  static async syncOrderTrackingFromPidge(
+    order: any,
+    forceSync = false,
+  ): Promise<{
+    pidgeStatus?: string | null;
+    pidgeTrackingUrl?: string | null;
+    pidgeTrackCode?: string | null;
+    pidgeCarrierName?: string | null;
+    pidgeRiderName?: string | null;
+    pidgeRiderPhone?: string | null;
+    driverCoords?: { lat: number; lng: number } | null;
+  } | null> {
+    if (!order?.pidgeOrderId) return null;
+    if (order.orderStatus === "delivered" || order.orderStatus === "cancelled") return null;
+
+    const pidgeOrderId = String(order.pidgeOrderId);
+    const now = Date.now();
+    const lastSync = this.trackingSyncCooldown.get(pidgeOrderId) || 0;
+    if (!forceSync && now - lastSync < 10_000) {
+      return null;
+    }
+    this.trackingSyncCooldown.set(pidgeOrderId, now);
+
+    try {
+      const res = await this.getOrderStatusRaw(pidgeOrderId);
+      const data = res?.data;
+      if (!res?.ok || !data) return null;
+
+      const fulfillment = data.fulfillment || {};
+      const statusRaw = fulfillment.status || (data.status ? String(data.status).toUpperCase() : null);
+      const trackCode = fulfillment.track_code || null;
+      const carrierName = fulfillment.channel?.name || null;
+      const riderName =
+        fulfillment.rider?.name ||
+        fulfillment.driver?.name ||
+        null;
+      const riderPhone =
+        fulfillment.rider?.mobile ||
+        fulfillment.rider?.phone ||
+        fulfillment.driver?.mobile ||
+        fulfillment.driver?.phone ||
+        null;
+
+      const config = await this.getConfig();
+      const rawLat =
+        fulfillment.rider?.latitude ??
+        fulfillment.rider?.lat ??
+        fulfillment.location?.latitude ??
+        fulfillment.location?.lat;
+      const rawLng =
+        fulfillment.rider?.longitude ??
+        fulfillment.rider?.lng ??
+        fulfillment.location?.longitude ??
+        fulfillment.location?.lng;
+
+      let latNum = rawLat !== undefined && rawLat !== null ? Number(rawLat) : NaN;
+      let lngNum = rawLng !== undefined && rawLng !== null ? Number(rawLng) : NaN;
+
+      // Also check Pidge's public rider-location telemetry endpoint if coordinates weren't embedded in order JSON
+      if ((Number.isNaN(latNum) || Number.isNaN(lngNum) || latNum === 0) && fulfillment.status) {
+        try {
+          const locRes = await fetch(
+            `${config.baseUrl}/v1.0/store/tracking/rider-location?id=${encodeURIComponent(pidgeOrderId)}`,
+            { headers: { Accept: "application/json" } },
+          );
+          if (locRes.ok) {
+            const locJson = await locRes.json();
+            const lLat = Number(locJson?.data?.latitude);
+            const lLng = Number(locJson?.data?.longitude);
+            if (!Number.isNaN(lLat) && !Number.isNaN(lLng) && lLat !== 0 && lLng !== 0) {
+              latNum = lLat;
+              lngNum = lLng;
+            }
+          }
+        } catch {}
+      }
+
+      const driverCoords =
+        !Number.isNaN(latNum) && !Number.isNaN(lngNum) && latNum !== 0 && lngNum !== 0
+          ? { lat: latNum, lng: lngNum }
+          : null;
+
+      const isDev = config.baseUrl.includes(".dev.");
+      const directTrackUrl =
+        fulfillment.tracking_link || fulfillment.tracking_url || data.tracking_link || null;
+      const pidgeTrackingUrl =
+        directTrackUrl ||
+        this.buildTrackingPortalUrl({
+          trackCode: trackCode || order.pidgeTrackCode,
+          pidgeOrderId,
+          rawUrl: order.pidgeTrackingUrl,
+          isDev,
+        });
+
+      // Persist changes to Order if updated on Pidge
+      const updates: Record<string, any> = {};
+      if (statusRaw && statusRaw !== order.pidgeStatus) updates.pidgeStatus = statusRaw;
+      if (trackCode && trackCode !== order.pidgeTrackCode) updates.pidgeTrackCode = trackCode;
+      if (carrierName && carrierName !== order.pidgeCarrierName) updates.pidgeCarrierName = carrierName;
+      if (pidgeTrackingUrl && pidgeTrackingUrl !== order.pidgeTrackingUrl) updates.pidgeTrackingUrl = pidgeTrackingUrl;
+      if (riderName && riderName !== order.pidgeRiderName) updates.pidgeRiderName = riderName;
+      if (riderPhone && riderPhone !== order.pidgeRiderPhone) updates.pidgeRiderPhone = riderPhone;
+      if (driverCoords) {
+        updates.pidgeDriverLat = driverCoords.lat;
+        updates.pidgeDriverLng = driverCoords.lng;
+        updates.pidgeDriverUpdatedAt = new Date();
+      }
+
+      if (statusRaw === "OUT_FOR_DELIVERY" || statusRaw === "PICKED_UP" || statusRaw === "REACHED_DELIVERY") {
+        if (order.orderStatus !== "out_for_delivery" && order.orderStatus !== "delivered") {
+          updates.orderStatus = "out_for_delivery";
+          if (!order.pickedUpTime) updates.pickedUpTime = new Date();
+        }
+      } else if (statusRaw === "DELIVERED") {
+        updates.orderStatus = "delivered";
+        if (!order.actualDeliveryTime) updates.actualDeliveryTime = new Date();
+      } else if (statusRaw === "CANCELLED" || statusRaw === "DISPOSED" || statusRaw === "LOST") {
+        updates.orderStatus = "cancelled";
+      }
+
+      if (Object.keys(updates).length > 0) {
+        await Order.findByIdAndUpdate(order._id, updates);
+      }
+
+      return {
+        pidgeStatus: updates.pidgeStatus ?? order.pidgeStatus ?? statusRaw,
+        pidgeTrackingUrl,
+        pidgeTrackCode: trackCode || order.pidgeTrackCode || null,
+        pidgeCarrierName: carrierName || order.pidgeCarrierName || null,
+        pidgeRiderName: riderName || order.pidgeRiderName || null,
+        pidgeRiderPhone: riderPhone || order.pidgeRiderPhone || null,
+        driverCoords:
+          driverCoords ||
+          (order.pidgeDriverLat && order.pidgeDriverLng
+            ? { lat: order.pidgeDriverLat, lng: order.pidgeDriverLng }
+            : null),
+      };
+    } catch (err) {
+      console.warn("syncOrderTrackingFromPidge notice:", err);
+      return null;
+    }
+  }
+
+  /**
    * Synchronizes an existing order with Pidge dispatch system.
    */
   static async dispatchOrderToPidge(orderId: string) {
@@ -631,42 +866,108 @@ export class PidgeService {
       console.warn("Kitchen or User model not loaded");
     }
 
-    const order = await Order.findById(orderId).populate("kitchen").populate("customer").lean();
+    const [order, sysSettings] = await Promise.all([
+      Order.findById(orderId)
+        .populate({ path: "kitchen", populate: { path: "manager", select: "name phone email" } })
+        .populate("customer", "name phone email")
+        .lean() as Promise<any>,
+      SystemSetting.findOne().lean() as Promise<any>,
+    ]);
     if (!order) throw new Error("Order not found");
 
-    const kitchenLat = (order.kitchen as any)?.location?.coordinates?.[1] || 18.5987;
-    const kitchenLng = (order.kitchen as any)?.location?.coordinates?.[0] || 73.7978;
+    const kitchen: any = order.kitchen || {};
+    const manager: any = kitchen.manager || {};
+    const customer: any = order.customer || {};
 
-    const customerAddress = order.deliveryAddress
-      ? `${order.deliveryAddress.street}, ${order.deliveryAddress.city}`
-      : "Pimple Saudagar, Pune";
+    // Safely extract GeoJSON [lng, lat] with swap guard for Indian coordinates
+    let kitchenLat = 18.5987;
+    let kitchenLng = 73.7978;
+    const rawKCoords = kitchen?.location?.coordinates;
+    if (Array.isArray(rawKCoords) && rawKCoords.length >= 2) {
+      const c0 = Number(rawKCoords[0]);
+      const c1 = Number(rawKCoords[1]);
+      if (!Number.isNaN(c0) && !Number.isNaN(c1)) {
+        if (c0 < 50 && c1 > 60) {
+          kitchenLat = c0;
+          kitchenLng = c1;
+        } else {
+          kitchenLat = c1;
+          kitchenLng = c0;
+        }
+      }
+    }
 
-    // Approximate dropoff coordinates if not stored separately
-    const dropLat = kitchenLat + 0.008;
-    const dropLng = kitchenLng + 0.008;
+    const deliveryAddr: any = order.deliveryAddress || {};
+    const fullDropoffAddress =
+      deliveryAddr.fullAddress ||
+      [deliveryAddr.street, deliveryAddr.city, deliveryAddr.state, deliveryAddr.zipCode]
+        .filter(Boolean)
+        .join(", ") ||
+      "Pimple Saudagar, Pune";
+
+    // Use real dropoff coordinates if stored on order; otherwise geocode the full address before falling back
+    let dropLat = typeof deliveryAddr.latitude === "number" ? deliveryAddr.latitude : NaN;
+    let dropLng = typeof deliveryAddr.longitude === "number" ? deliveryAddr.longitude : NaN;
+
+    if (Number.isNaN(dropLat) || Number.isNaN(dropLng)) {
+      const geocoded = await geocodePuneAddress(fullDropoffAddress);
+      if (geocoded) {
+        dropLat = geocoded.lat;
+        dropLng = geocoded.lng;
+      } else {
+        dropLat = kitchenLat + 0.005;
+        dropLng = kitchenLng + 0.005;
+      }
+    }
+
+    const pickupPincode = extractPincode(kitchen.address, kitchen.code);
+    const dropPincode = extractPincode(
+      `${deliveryAddr.zipCode || ""} ${fullDropoffAddress}`,
+      kitchen.code
+    );
+
+    const pickupPhone =
+      kitchen.phone ||
+      kitchen.contact ||
+      manager.phone ||
+      sysSettings?.supportPhone ||
+      "9876543210";
+
+    const dropoffPhone = deliveryAddr.contactPhone || customer.phone || "9876543210";
+
+    // Generate Pickup OTP up front so Kitchen & Pidge share the exact handover code
+    const pickupOtp =
+      order.pickupOtp || (await import("./PickupOtpService")).PickupOtpService.generateCode();
 
     const result = await this.createDeliveryTask({
       orderId: order._id.toString(),
       orderNumber: order.orderNumber,
+      pickupOtp,
       pickup: {
-        name: (order.kitchen as any)?.name || "Malashree Pure Veg",
-        phone: (order.kitchen as any)?.contact || "+91 98765 43210",
-        address: (order.kitchen as any)?.address || "Kunal Icon Road, Pimple Saudagar, Pune",
+        name: kitchen.name || "Malashree Pure Veg",
+        phone: pickupPhone,
+        email: manager.email || sysSettings?.supportEmail || "orders@malashree.in",
+        address: kitchen.address || "Kunal Icon Road, Pimple Saudagar, Pune",
+        addressLine2: kitchen.area || "Pune",
         city: "Pune",
         state: "Maharashtra",
-        pincode: "411027",
+        pincode: pickupPincode,
         lat: kitchenLat,
         lng: kitchenLng,
+        instructions: `Malashree ${kitchen.name || "Kitchen"} Counter · Order #${order.orderNumber} · Pickup OTP: ${pickupOtp}`,
       },
       dropoff: {
-        name: (order.customer as any)?.name || "Customer",
-        phone: (order.customer as any)?.phone || "+91 98765 00000",
-        address: customerAddress,
-        city: order.deliveryAddress?.city || "Pune",
-        state: order.deliveryAddress?.state || "Maharashtra",
-        pincode: order.deliveryAddress?.zipCode || "411027",
+        name: customer.name || "Customer",
+        phone: dropoffPhone,
+        email: customer.email || "customer@malashree.in",
+        address: deliveryAddr.street || fullDropoffAddress,
+        addressLine2: `${deliveryAddr.city || "Pune"}, ${deliveryAddr.state || "Maharashtra"}`,
+        city: deliveryAddr.city || "Pune",
+        state: deliveryAddr.state || "Maharashtra",
+        pincode: dropPincode,
         lat: dropLat,
         lng: dropLng,
+        instructions: order.specialInstructions || "Customer Doorstep Delivery",
       },
       codAmount: order.paymentMethod === "cash" ? order.grandTotal : 0,
       billAmount: order.grandTotal,
@@ -677,26 +978,169 @@ export class PidgeService {
       })),
     });
 
+    // If Pidge left the order as PENDING (channel auto-allocate disabled), automatically allocate via /order/fulfill
+    let autoAllocNote: string | null = null;
+    let finalStatus = result.status;
+    let finalTrackCode = result.trackCode || null;
+    let finalTrackingUrl = result.trackingUrl || null;
+    let finalRiderName = result.riderName || null;
+    let finalRiderPhone = result.riderPhone || null;
+    let finalCarrierName: string | null = null;
+
+    if (!finalTrackCode || String(finalStatus).toUpperCase() === "PENDING") {
+      const alloc = await this.autoAllocateOrder(
+        result.pidgeOrderId,
+        { lat: kitchenLat, lng: kitchenLng, pincode: pickupPincode },
+        { lat: dropLat, lng: dropLng, pincode: dropPincode },
+        order.paymentMethod === "cash" ? order.grandTotal : 0,
+      );
+      if (alloc.allocated) {
+        finalStatus = alloc.status || finalStatus;
+        finalTrackCode = alloc.trackCode || finalTrackCode;
+        finalTrackingUrl = alloc.trackingUrl || finalTrackingUrl;
+        finalRiderName = alloc.riderName || finalRiderName;
+        finalRiderPhone = alloc.riderPhone || finalRiderPhone;
+        finalCarrierName = alloc.carrierName || null;
+        autoAllocNote = `Auto-allocated via ${alloc.carrierName || "Pidge 3PL"} (₹${alloc.price ?? "-"})`;
+      } else if (alloc.reason) {
+        autoAllocNote = `Auto-allocation note: ${alloc.reason}`;
+      }
+    }
+
     await Order.findByIdAndUpdate(orderId, {
       pidgeOrderId: result.pidgeOrderId,
-      pidgeTrackingUrl: result.trackingUrl || null,
-      pidgeStatus: result.status,
-      pidgeRiderName: result.riderName || null,
-      pidgeRiderPhone: result.riderPhone || null,
-      orderStatus: "out_for_delivery",
-      pickedUpTime: new Date(),
+      pidgeTrackingUrl: finalTrackingUrl,
+      pidgeTrackCode: finalTrackCode,
+      pidgeCarrierName: finalCarrierName,
+      pidgeStatus: finalStatus,
+      pidgeRiderName: finalRiderName,
+      pidgeRiderPhone: finalRiderPhone,
+      ...(!order.pickupOtp
+        ? {
+            pickupOtp,
+            pickupOtpGeneratedAt: new Date(),
+            pickupOtpVerified: false,
+            pickupOtpAttempts: 0,
+          }
+        : {}),
       $push: {
         timeline: {
-          status: "out_for_delivery",
+          status: order.orderStatus || "placed",
           time: new Date(),
           updatedBy: "System (Pidge Dispatch)",
           role: "system",
-          remarks: `Order dispatched via Pidge. Pidge ID: ${result.pidgeOrderId}`,
+          remarks: `Order dispatched to Pidge (ID: ${result.pidgeOrderId}). Pickup: ${kitchen.name} -> Drop: ${fullDropoffAddress}${autoAllocNote ? ` · ${autoAllocNote}` : ""}`,
         },
       },
     });
 
-    return result;
+    return {
+      ...result,
+      status: finalStatus,
+      trackCode: finalTrackCode,
+      trackingUrl: finalTrackingUrl,
+      riderName: finalRiderName,
+      riderPhone: finalRiderPhone,
+      carrierName: finalCarrierName,
+      autoAllocNote,
+    };
+  }
+
+  /**
+   * Queries Pidge /quote for available 3PL / PPN carriers and calls /v1.0/store/channel/vendor/order/fulfill
+   * so orders allocate automatically right at checkout without manual dashboard clicks.
+   */
+  static async autoAllocateOrder(
+    pidgeOrderId: string,
+    pickup: { lat: number; lng: number; pincode?: string },
+    dropoff: { lat: number; lng: number; pincode?: string },
+    codAmount = 0,
+  ): Promise<{
+    allocated: boolean;
+    carrierName?: string | null;
+    service?: string | null;
+    price?: number | null;
+    status?: string | null;
+    trackCode?: string | null;
+    trackingUrl?: string | null;
+    riderName?: string | null;
+    riderPhone?: string | null;
+    reason?: string;
+  }> {
+    try {
+      const config = await this.getConfig();
+      const quoteRes = await this.getQuote(pickup, dropoff, codAmount);
+      const rawItems = Array.isArray(quoteRes?.quotes?.items) ? quoteRes.quotes.items : [];
+
+      const validQuotes = rawItems
+        .filter(
+          (item: any) =>
+            !item?.error &&
+            item?.service &&
+            item?.network_id !== undefined &&
+            typeof item?.quote?.price === "number",
+        )
+        .sort((a: any, b: any) => Number(a.quote.price) - Number(b.quote.price));
+
+      if (validQuotes.length === 0) {
+        return { allocated: false, reason: "No 3PL partner quote returned by Pidge for this route." };
+      }
+
+      let lastErr = "Allocation rejected by Pidge.";
+      for (const candidate of validQuotes.slice(0, 3)) {
+        const fulfillBody = {
+          service: candidate.service,
+          ids: [pidgeOrderId],
+          pickup_now: candidate.pickup_now !== false,
+          network_id: candidate.network_id,
+        };
+
+        const fulfillRes = await this.request("/v1.0/store/channel/vendor/order/fulfill", {
+          method: "POST",
+          body: JSON.stringify(fulfillBody),
+        });
+
+        const txt = fulfillRes ? await fulfillRes.text() : "";
+        let parsed: any = txt;
+        try {
+          parsed = JSON.parse(txt);
+        } catch {}
+
+        if (fulfillRes && fulfillRes.ok) {
+          // Fetch updated fulfillment details immediately
+          const statusInfo = await this.getOrderStatusRaw(pidgeOrderId);
+          const od = statusInfo?.data;
+          const ff = od?.fulfillment || {};
+          const trackCode = ff.track_code || null;
+          const isDev = config.baseUrl.includes(".dev.");
+          const directUrl = ff.tracking_link || ff.tracking_url || od?.tracking_link || null;
+          const trackingUrl =
+            directUrl || this.buildTrackingPortalUrl({ trackCode, pidgeOrderId, isDev });
+
+          return {
+            allocated: true,
+            carrierName: ff.channel?.name || candidate.network_name || candidate.service,
+            service: candidate.service,
+            price: Number(candidate.quote.price),
+            status: ff.status || (od?.status ? String(od.status).toUpperCase() : "CREATED"),
+            trackCode,
+            trackingUrl,
+            riderName: ff.rider?.name || ff.driver?.name || null,
+            riderPhone: ff.rider?.mobile || ff.rider?.phone || ff.driver?.mobile || null,
+          };
+        }
+
+        lastErr =
+          parsed?.error?.message ||
+          parsed?.message ||
+          `Fulfill rejected (${fulfillRes?.status || "network"}): ${txt.slice(0, 140)}`;
+        console.warn(`Pidge auto-allocate candidate ${candidate.network_name} failed:`, lastErr);
+      }
+
+      return { allocated: false, reason: lastErr };
+    } catch (err: any) {
+      return { allocated: false, reason: err?.message || "Auto-allocate failed" };
+    }
   }
 
   /**

@@ -1,23 +1,65 @@
 export class AddressService {
   /**
-   * Validates a raw address string from the profile payload and converts it to a structured format for snapshots.
-   * In a real system, this would parse pincodes and verify coordinates against the kitchen's delivery radius.
-   * For this phase, we ensure it's not empty and convert it into a basic snapshot format.
+   * Validates a raw address string and converts it to a structured format without truncating
+   * building, road, or locality details. Extracts 6-digit Indian pincode when present.
    */
-  static validateAndFormat(addressString: string | undefined | null) {
+  static validateAndFormat(
+    addressString: string | undefined | null,
+    coords?: { lat?: number | null; lng?: number | null },
+    contactPhone?: string | null,
+  ) {
     if (!addressString || addressString.trim() === "") {
       return null;
     }
 
-    // Split basic comma-separated address if available, otherwise just put it all in 'street'
-    const parts = addressString.split(",").map((s) => s.trim());
+    const fullAddress = addressString.trim();
+
+    // Extract 6-digit Indian pincode if present anywhere in the address
+    const pinMatch = fullAddress.match(/\b(\d{6})\b/);
+    const zipCode = pinMatch ? pinMatch[1] : "411027";
+
+    // Remove pincode from comma segments to parse city/state cleanly while keeping full street
+    const cleanedForParts = fullAddress.replace(/\b\d{6}\b/g, "").replace(/,\s*,/g, ",").trim();
+    const parts = cleanedForParts
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const lastPart = parts[parts.length - 1]?.toLowerCase() || "";
+    const hasMaharashtra = parts.some((p) => /maharashtra|\bmh\b/i.test(p));
+    const hasPune = parts.some((p) => /pune|pimpri|chinchwad|pcmc/i.test(p));
+
+    const city = hasPune
+      ? "Pune"
+      : parts.length >= 2 && !/maharashtra|\bmh\b|india/i.test(lastPart)
+        ? parts[parts.length - 1]
+        : "Pune";
+
+    const state = hasMaharashtra ? "Maharashtra" : "Maharashtra";
+
+    // Preserve the entire street/building/locality details (everything before trailing city/state/country)
+    const streetParts = parts.filter(
+      (p) => !/^(maharashtra|mh|india)$/i.test(p)
+    );
+    if (streetParts.length > 1 && /^(pune|pune city)$/i.test(streetParts[streetParts.length - 1])) {
+      streetParts.pop();
+    }
+    const street = streetParts.length > 0 ? streetParts.join(", ") : fullAddress;
 
     return {
       label: "home",
-      street: parts[0] || addressString,
-      city: parts.length > 1 ? parts[1] : "Pune", // Default to Pune if missing
-      state: parts.length > 2 ? parts[2] : "Maharashtra",
-      zipCode: parts.length > 3 ? parts[3] : "411001", // Default generic zip
+      fullAddress,
+      street,
+      city,
+      state,
+      zipCode,
+      ...(typeof coords?.lat === "number" && !Number.isNaN(coords.lat)
+        ? { latitude: coords.lat }
+        : {}),
+      ...(typeof coords?.lng === "number" && !Number.isNaN(coords.lng)
+        ? { longitude: coords.lng }
+        : {}),
+      ...(contactPhone?.trim() ? { contactPhone: contactPhone.trim() } : {}),
     };
   }
 }

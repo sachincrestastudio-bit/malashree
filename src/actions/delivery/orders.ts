@@ -4,6 +4,8 @@ import { connectToDatabase } from "@/database/mongoose";
 import { Order } from "@/models/Order";
 import { DriverProfile } from "@/models/DriverProfile";
 import { Kitchen } from "@/models/Kitchen";
+import { PidgeService } from "@/services/delivery/PidgeService";
+import { geocodePuneAddress } from "@/lib/geocoding";
 import { revalidatePath } from "next/cache";
 import mongoose from "mongoose";
 
@@ -20,6 +22,12 @@ export async function updateOrderStatus(orderId: string, newStatus: string) {
     });
 
     if (!order) return { error: "Order not found" };
+
+    if (newStatus === "out_for_delivery" && !order.pickupOtpVerified) {
+      return {
+        error: "Pickup OTP must be verified at the kitchen counter before starting delivery.",
+      };
+    }
 
     order.orderStatus = newStatus;
 
@@ -69,7 +77,7 @@ export async function updateDriverGps(driverId: string, lat: number, lng: number
   }
 }
 
-export async function getOrderTrackingData(orderId: string) {
+export async function getOrderTrackingData(orderId: string, forceSync = false) {
   try {
     await connectToDatabase();
 
@@ -95,10 +103,69 @@ export async function getOrderTrackingData(orderId: string) {
       driverProfile = await DriverProfile.findOne({ user: (order.driverId as any)._id }).lean();
     }
 
+    // Sync latest Pidge fulfillment/tracking info if Pidge order is active
+    const pidgeLive = await PidgeService.syncOrderTrackingFromPidge(order, forceSync);
+
+    const normalizedUrl = PidgeService.buildTrackingPortalUrl({
+      trackCode: pidgeLive?.pidgeTrackCode ?? (order as any).pidgeTrackCode,
+      pidgeOrderId: (order as any).pidgeOrderId,
+      rawUrl: pidgeLive?.pidgeTrackingUrl ?? (order as any).pidgeTrackingUrl,
+      isDev: (process.env.PIDGE_API_URL || "").includes(".dev."),
+    });
+
+    // Never expose the secret pickupOtp in customer-facing tracking payload
+    const sanitizedOrder: any = {
+      ...order,
+      ...(pidgeLive
+        ? {
+            pidgeStatus: pidgeLive.pidgeStatus ?? (order as any).pidgeStatus,
+            pidgeTrackingUrl: normalizedUrl ?? (order as any).pidgeTrackingUrl,
+            pidgeTrackCode: pidgeLive.pidgeTrackCode ?? (order as any).pidgeTrackCode,
+            pidgeCarrierName: pidgeLive.pidgeCarrierName ?? (order as any).pidgeCarrierName,
+            pidgeRiderName: pidgeLive.pidgeRiderName ?? (order as any).pidgeRiderName,
+            pidgeRiderPhone: pidgeLive.pidgeRiderPhone ?? (order as any).pidgeRiderPhone,
+          }
+        : {
+            pidgeTrackingUrl: normalizedUrl ?? (order as any).pidgeTrackingUrl,
+          }),
+    };
+    delete sanitizedOrder.pickupOtp;
+
+    // Ensure customer dropoff coordinates are available for the tracking map
+    if (
+      sanitizedOrder.deliveryAddress &&
+      (typeof sanitizedOrder.deliveryAddress.latitude !== "number" ||
+        typeof sanitizedOrder.deliveryAddress.longitude !== "number")
+    ) {
+      const addrQuery =
+        sanitizedOrder.deliveryAddress.fullAddress ||
+        [
+          sanitizedOrder.deliveryAddress.street,
+          sanitizedOrder.deliveryAddress.city,
+          sanitizedOrder.deliveryAddress.zipCode,
+        ]
+          .filter(Boolean)
+          .join(", ");
+      const geo = await geocodePuneAddress(addrQuery);
+      if (geo) {
+        sanitizedOrder.deliveryAddress = {
+          ...sanitizedOrder.deliveryAddress,
+          latitude: geo.lat,
+          longitude: geo.lng,
+        };
+      }
+    }
+
+    const cachedPidgeCoords =
+      (order as any).pidgeDriverLat && (order as any).pidgeDriverLng
+        ? { lat: Number((order as any).pidgeDriverLat), lng: Number((order as any).pidgeDriverLng) }
+        : null;
+
     return JSON.parse(
       JSON.stringify({
-        order,
+        order: sanitizedOrder,
         driverProfile,
+        pidgeDriverLocation: pidgeLive?.driverCoords || cachedPidgeCoords,
       })
     );
   } catch (err: any) {

@@ -67,7 +67,7 @@ export default function TermsPage() {
       </p>
       <h3>4.3 Payment</h3>
       <p>
-        We accept payments via UPI, credit/debit cards, net banking, and digital wallets through our payment gateway partners (Razorpay). All transactions are encrypted and secure. We do not store your full card details.
+        We accept payments via UPI, credit/debit cards, net banking, and digital wallets through our payment gateway partners (Cashfree Payments). All transactions are encrypted and secure. We do not store your full card details.
       </p>
       <h3>4.4 Order Confirmation</h3>
       <p>

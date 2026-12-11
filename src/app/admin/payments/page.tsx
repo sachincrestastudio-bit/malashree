@@ -34,7 +34,7 @@ export default async function AdminPaymentsPage() {
 
     if (isSuccess) {
       totalProcessed += amount;
-      if (t.gateway === "razorpay") {
+      if (t.gateway === "cashfree" || t.gateway === "razorpay") {
         onlineVolume += amount;
       } else {
         codVolume += amount;

@@ -4,6 +4,7 @@ import { connectToDatabase } from "@/database/mongoose";
 import { MenuItem } from "@/models/MenuItem";
 import { requireKitchenAccess } from "./auth";
 import { revalidatePath } from "next/cache";
+import { invalidateCache } from "@/lib/serverCache";
 
 /**
  * Updates the price override of a specific menu item for a designated kitchen branch.
@@ -52,6 +53,7 @@ export async function updateBranchDishPrice(
 
     await dish.save();
 
+    invalidateCache("menu:");
     try {
       revalidatePath("/kitchen/menu");
       revalidatePath("/kitchen/dashboard");
@@ -109,6 +111,7 @@ export async function resetBranchDishPrice(
 
     await dish.save();
 
+    invalidateCache("menu:");
     try {
       revalidatePath("/kitchen/menu");
       revalidatePath("/kitchen/dashboard");
@@ -167,6 +170,7 @@ export async function toggleBranchDishStock(
 
     await dish.save();
 
+    invalidateCache("menu:");
     try {
       revalidatePath("/kitchen/menu");
       revalidatePath("/kitchen/dashboard");

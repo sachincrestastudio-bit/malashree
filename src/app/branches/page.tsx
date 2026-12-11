@@ -1,17 +1,14 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
-  Store,
   MapPin,
   Clock,
-  CheckCircle2,
   ArrowRight,
   ShieldCheck,
   Star,
   RefreshCw,
-  Navigation,
   LocateFixed,
   Sparkles,
 } from "lucide-react";
@@ -20,8 +17,22 @@ import { useStore } from "@/lib/store";
 import { getActiveKitchens } from "@/actions/kitchen";
 import { LocationModal } from "@/components/LocationModal";
 
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
 export default function BranchesPage() {
   const userLocation = useStore((s) => s.userLocation);
+  const branchId = useStore((s) => s.branchId);
 
   const [activeKitchens, setActiveKitchens] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -35,6 +46,45 @@ export default function BranchesPage() {
       setLoading(false);
     });
   }, []);
+
+  const sortedKitchens = useMemo(() => {
+    const hasCoords =
+      typeof userLocation?.lat === "number" && typeof userLocation?.lng === "number";
+
+    const enriched = activeKitchens.map((k: any) => {
+      const coords = k.location?.coordinates;
+      let kLat = 18.5989;
+      let kLng = 73.7978;
+      if (Array.isArray(coords) && coords.length >= 2) {
+        const c0 = Number(coords[0]);
+        const c1 = Number(coords[1]);
+        if (c0 < 50 && c1 > 60) {
+          kLat = c0;
+          kLng = c1;
+        } else {
+          kLat = c1;
+          kLng = c0;
+        }
+      }
+
+      const distanceKm = hasCoords
+        ? parseFloat(haversineKm(userLocation!.lat, userLocation!.lng, kLat, kLng).toFixed(1))
+        : null;
+      const prepTime = k.preparationTime || 20;
+      const etaMin =
+        distanceKm !== null
+          ? Math.max(18, Math.round(distanceKm * 4 + prepTime))
+          : prepTime + 5;
+
+      return { ...k, distanceKm, etaMin };
+    });
+
+    if (hasCoords) {
+      enriched.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
+    }
+
+    return enriched;
+  }, [activeKitchens, userLocation?.lat, userLocation?.lng]);
 
   return (
     <div className="min-h-screen bg-[#fbf9f4] text-[#0d261e] font-sans antialiased pb-32">
@@ -52,7 +102,9 @@ export default function BranchesPage() {
               Malashree Kitchen Network
             </h1>
             <p className="text-xs sm:text-sm text-[#52635c] mt-1.5 max-w-xl">
-              We operate 6 cloud kitchens across Pune. Every order is automatically routed to your closest branch to ensure hot, 20-minute delivery.
+              {activeKitchens.length === 1
+                ? "Currently fulfilling all Pune & PCMC orders from our flagship Pimple Saudagar kitchen to guarantee consistent quality and fast delivery."
+                : `We operate ${activeKitchens.length || 6} cloud kitchens across Pune. Every order is automatically routed to your closest branch to ensure hot, 20-minute delivery.`}
             </p>
           </div>
 
@@ -78,7 +130,8 @@ export default function BranchesPage() {
               <p className="text-xs text-[#52635c] mt-0.5">
                 Currently fulfilling your orders from:{" "}
                 <b className="text-[#0d261e]">{userLocation?.kitchenName || "Nearest Malashree Branch"}</b>{" "}
-                ({userLocation?.distanceKm ? `${userLocation.distanceKm} km away` : "Pune"})
+                ({userLocation?.distanceKm !== undefined ? `${userLocation.distanceKm} km away` : "Pune"}
+                {userLocation?.label ? ` · ${userLocation.label}` : ""})
               </p>
             </div>
           </div>
@@ -92,7 +145,7 @@ export default function BranchesPage() {
           </Link>
         </div>
 
-        {/* Branches Grid (Read-only Informational) */}
+        {/* Branches Grid (Read-only Informational, sorted by closest distance) */}
         {loading ? (
           <div className="bg-white rounded-3xl p-16 text-center border border-[#e6e2d8] shadow-2xs space-y-3">
             <RefreshCw className="size-8 animate-spin mx-auto text-[#064e3b]" />
@@ -100,14 +153,18 @@ export default function BranchesPage() {
           </div>
         ) : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {activeKitchens.map((b: any) => {
+            {sortedKitchens.map((b: any) => {
+              const idStr = (b._id || b.id || "").toString();
               const isAssigned =
-                userLocation?.kitchenName === b.name ||
-                userLocation?.label?.includes(b.area);
+                idStr === branchId ||
+                b.code === branchId ||
+                idStr === userLocation?.kitchenId ||
+                b.code === userLocation?.branchCode ||
+                userLocation?.kitchenName === b.name;
 
               return (
                 <div
-                  key={b.id || b._id}
+                  key={idStr}
                   className={`bg-white rounded-3xl p-6 border transition shadow-2xs flex flex-col justify-between space-y-5 ${
                     isAssigned
                       ? "border-[#064e3b] ring-2 ring-[#064e3b]/20"
@@ -138,15 +195,21 @@ export default function BranchesPage() {
                         <span className="truncate">{b.area || b.address || "Pune"}</span>
                       </p>
 
-                      <div className="flex flex-wrap items-center gap-3 text-xs text-[#52635c] font-medium mt-2.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#52635c] font-medium mt-2.5">
                         <span className="px-1.5 py-0.5 rounded bg-[#064e3b] text-[#d4af37] font-extrabold text-[10px] flex items-center gap-0.5">
                           4.8 <Star className="size-2.5 fill-[#d4af37]" />
                         </span>
                         <span>•</span>
                         <span className="flex items-center gap-1 text-[#064e3b] font-bold">
                           <Clock className="size-3 text-[#064e3b]" />
-                          {b.etaMin || 22} mins ETA
+                          {b.etaMin} mins
                         </span>
+                        {b.distanceKm !== null && (
+                          <>
+                            <span>•</span>
+                            <span className="font-bold text-[#0d261e]">{b.distanceKm} km</span>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>

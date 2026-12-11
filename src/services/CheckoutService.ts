@@ -5,14 +5,29 @@ import { OrderNumberService } from "./OrderNumberService";
 import { AddressService } from "./AddressService";
 import { Kitchen } from "../models/Kitchen";
 import { MenuItem } from "../models/MenuItem";
+import { SystemSetting } from "../models/SystemSetting";
+import { User } from "../models/User";
+import { Order } from "../models/Order";
+import { PickupOtpService } from "./delivery/PickupOtpService";
+import { PidgeService } from "./delivery/PidgeService";
+import { PaymentService } from "./finance/PaymentService";
+import { geocodePuneAddress } from "../lib/geocoding";
+
+export interface CheckoutDeliveryDetails {
+  lat?: number | null;
+  lng?: number | null;
+  contactPhone?: string | null;
+  specialInstructions?: string | null;
+  cashfreeOrderId?: string | null;
+  cashfreePaymentId?: string | null;
+}
 
 export class CheckoutService {
   /**
-   * Orchestrates the entire checkout flow.
-   * 1. Validates the cart and prices.
-   * 2. Validates the delivery address.
-   * 3. Generates the order snapshots.
-   * 4. Saves the order.
+   * Orchestrates the entire checkout flow:
+   * 1. Validates kitchen, cart, prices, and full delivery address + coordinates.
+   * 2. Generates Pickup OTP and saves the Order.
+   * 3. Dispatches the order to Pidge (with pickup address, drop address, coords, items, OTP) if enabled.
    */
   static async processCheckout(
     userId: string,
@@ -21,15 +36,15 @@ export class CheckoutService {
     couponCode: string | null,
     addressString: string | undefined,
     paymentMethod: string,
+    deliveryDetails?: CheckoutDeliveryDetails,
   ) {
     await connectToDatabase();
 
-    // 1. Verify kitchen exists and is open
+    // 1. Verify kitchen exists
     const kitchen = await Kitchen.findById(kitchenId).lean();
     if (!kitchen) {
       throw new Error("Kitchen not found.");
     }
-    // (Assume kitchen is open for now; we could check kitchen.isOpen)
 
     // 2. Validate Cart and Prices server-side
     if (cartItems.length === 0) {
@@ -44,14 +59,44 @@ export class CheckoutService {
       throw new Error("No valid items in cart. Dishes may be unavailable.");
     }
 
-    // 3. Validate Address
-    const addressSnapshot = AddressService.validateAndFormat(addressString);
+    // 3. Resolve dropoff coordinates if not supplied from client GPS/LocationModal
+    let resolvedLat =
+      typeof deliveryDetails?.lat === "number" && !Number.isNaN(deliveryDetails.lat)
+        ? deliveryDetails.lat
+        : null;
+    let resolvedLng =
+      typeof deliveryDetails?.lng === "number" && !Number.isNaN(deliveryDetails.lng)
+        ? deliveryDetails.lng
+        : null;
+
+    if ((resolvedLat === null || resolvedLng === null) && addressString) {
+      const geo = await geocodePuneAddress(addressString);
+      if (geo) {
+        resolvedLat = geo.lat;
+        resolvedLng = geo.lng;
+      }
+    }
+
+    // 4. Validate and structure full address without truncation
+    const addressSnapshot = AddressService.validateAndFormat(
+      addressString,
+      { lat: resolvedLat, lng: resolvedLng },
+      deliveryDetails?.contactPhone,
+    );
     if (!addressSnapshot) {
       throw new Error("Delivery address is missing or invalid.");
     }
 
-    // 4. Generate Order Snapshots
-    // Fetch dish names for the snapshot
+    // Persist phone onto User record if missing and provided at checkout
+    const contactPhone = deliveryDetails?.contactPhone?.trim();
+    if (contactPhone) {
+      const dbUser = (await User.findById(userId).select("phone").lean()) as any;
+      if (dbUser && !dbUser.phone) {
+        await User.findByIdAndUpdate(userId, { phone: contactPhone });
+      }
+    }
+
+    // 5. Generate Order Snapshots
     const dishIds = validCartItems.map((i) => i.menuItemId);
     const menuItems = await MenuItem.find({ _id: { $in: dishIds } }).lean();
     const itemMap = new Map(
@@ -81,6 +126,7 @@ export class CheckoutService {
     });
 
     const orderNumber = OrderNumberService.generate();
+    const pickupOtp = PickupOtpService.generateCode();
 
     const orderPayload = {
       orderNumber,
@@ -88,6 +134,7 @@ export class CheckoutService {
       kitchen: kitchenId,
       kitchenName: kitchen.name,
       deliveryAddress: addressSnapshot,
+      specialInstructions: deliveryDetails?.specialInstructions?.trim() || undefined,
       items: orderItemsSnapshot,
       subtotal: totals.subtotal,
       deliveryFee: totals.deliveryFee,
@@ -96,18 +143,68 @@ export class CheckoutService {
       grandTotal: totals.grandTotal,
       couponCode,
       paymentMethod,
-      paymentStatus: paymentMethod === "cod" ? "pending" : "completed", // Assuming 'upi'/'card' are pre-paid mock for now
+      paymentStatus: paymentMethod === "cod" ? "pending" : "completed",
       orderStatus: "placed",
-      estimatedDeliveryTime: new Date(Date.now() + 30 * 60000), // ETA 30 mins
+      pickupOtp,
+      pickupOtpGeneratedAt: new Date(),
+      pickupOtpVerified: false,
+      pickupOtpAttempts: 0,
+      estimatedDeliveryTime: new Date(Date.now() + 30 * 60000),
       timeline: [{ status: "placed", time: new Date() }],
     };
 
-    // 5. Create Order
+    // 6. Create Order
     const newOrder = await OrderService.createOrder(orderPayload);
 
-    // 6. Clear user's DB cart
+    // 6.5 Link or record Cashfree Transaction
+    try {
+      await PaymentService.attachOrRecordCheckoutTransaction({
+        orderId: newOrder._id.toString(),
+        customerId: userId,
+        kitchenId,
+        amount: totals.grandTotal,
+        paymentMethod,
+        cashfreeOrderId: deliveryDetails?.cashfreeOrderId,
+        cashfreePaymentId: deliveryDetails?.cashfreePaymentId,
+      });
+    } catch (txErr: any) {
+      console.error("Transaction record warning for order", orderNumber, ":", txErr?.message);
+    }
+
+    // 7. Clear user's DB cart
     await CartService.clearUserCart(userId, kitchenId);
 
-    return newOrder;
+    // 8. Automatically dispatch to Pidge with full pickup, dropoff & item details
+    let pidgeOrderId: string | null = null;
+    let pidgeError: string | null = null;
+    try {
+      const settings = (await SystemSetting.findOne().lean()) as any;
+      if (!settings || settings.pidgeIntegrationActive !== false) {
+        const dispatchRes = await PidgeService.dispatchOrderToPidge(newOrder._id.toString());
+        pidgeOrderId = dispatchRes?.pidgeOrderId || null;
+      }
+    } catch (err: any) {
+      pidgeError = err?.message || "Pidge auto-dispatch failed";
+      console.error("Auto Pidge dispatch error for order", orderNumber, ":", pidgeError);
+      try {
+        await Order.findByIdAndUpdate(newOrder._id, {
+          $push: {
+            timeline: {
+              status: "placed",
+              time: new Date(),
+              updatedBy: "System (Pidge Dispatch)",
+              role: "system",
+              remarks: `Auto Pidge dispatch failed: ${pidgeError}. Admin can retry dispatch.`,
+            },
+          },
+        });
+      } catch {}
+    }
+
+    return {
+      order: newOrder,
+      pidgeOrderId,
+      pidgeError,
+    };
   }
 }

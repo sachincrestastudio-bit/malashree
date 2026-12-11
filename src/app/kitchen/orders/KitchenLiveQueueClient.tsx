@@ -2,9 +2,10 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Timer, Package, CheckCircle2, ArrowRight, Loader2, Flame, Bike, RefreshCw, Phone } from "lucide-react";
+import { Timer, Package, CheckCircle2, ArrowRight, Loader2, Flame, Bike, Phone, ShieldCheck, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { updateKitchenOrderStatus } from "@/actions/kitchen/orders";
+import { PickupOtpModal, type PickupOtpOrderContext } from "@/components/kitchen/PickupOtpModal";
 
 interface Ticket {
   _id: string;
@@ -14,6 +15,11 @@ interface Ticket {
   items: any[];
   createdAt: string;
   grandTotal?: number;
+  hasPickupOtp?: boolean;
+  pickupOtpVerified?: boolean;
+  pickupOtpAttempts?: number;
+  assignedDriverName?: string | null;
+  assignedDriverPhone?: string | null;
 }
 
 interface Props {
@@ -25,6 +31,7 @@ export default function KitchenLiveQueueClient({ initialQueue, kitchenName }: Pr
   const router = useRouter();
   const [queue, setQueue] = useState<Ticket[]>(initialQueue || []);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [otpModalOrder, setOtpModalOrder] = useState<PickupOtpOrderContext | null>(null);
 
   useEffect(() => {
     setQueue(initialQueue || []);
@@ -173,12 +180,35 @@ export default function KitchenLiveQueueClient({ initialQueue, kitchenName }: Pr
                   accent="border-l-[#064e3b]"
                   updatingId={updatingId}
                   onUpdateStatus={handleStatusUpdate}
+                  onOpenOtpModal={(t) =>
+                    setOtpModalOrder({
+                      orderId: t._id,
+                      orderNumber: t.orderNumber,
+                      customerName: t.customer?.name,
+                      itemCount: (t.items || []).reduce((n: number, i: any) => n + (i.quantity || 1), 0),
+                      assignedDriverName: t.assignedDriverName,
+                      assignedDriverPhone: t.assignedDriverPhone,
+                      pickupOtpAttempts: t.pickupOtpAttempts,
+                    })
+                  }
                 />
               ))
             )}
           </div>
         </div>
       </div>
+
+      <PickupOtpModal
+        order={otpModalOrder}
+        onClose={() => setOtpModalOrder(null)}
+        onVerified={({ orderId }) => {
+          setOtpModalOrder(null);
+          setQueue((prev) =>
+            prev.map((o) => (o._id === orderId ? { ...o, orderStatus: "out_for_delivery" } : o))
+          );
+          router.refresh();
+        }}
+      />
     </div>
   );
 }
@@ -188,11 +218,13 @@ function TicketCard({
   accent,
   updatingId,
   onUpdateStatus,
+  onOpenOtpModal,
 }: {
   order: Ticket;
   accent: string;
   updatingId: string | null;
   onUpdateStatus: (id: string, status: string) => void;
+  onOpenOtpModal?: (order: Ticket) => void;
 }) {
   const isUpdating = updatingId === order._id;
   const itemCount = (order.items || []).reduce((n: number, i: any) => n + (i.quantity || 1), 0);
@@ -276,14 +308,24 @@ function TicketCard({
         )}
 
         {order.orderStatus === "ready" && (
-          <button
-            onClick={() => onUpdateStatus(order._id, "out_for_delivery")}
-            disabled={isUpdating}
-            className="flex-1 bg-purple-700 text-white hover:bg-purple-800 py-2 rounded-xl font-bold text-xs transition disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
-          >
-            {isUpdating ? <Loader2 className="size-3.5 animate-spin" /> : <Bike className="size-3.5" />}
-            <span>Hand to Rider</span>
-          </button>
+          <div className="flex-1 flex flex-col gap-1.5">
+            <div className="flex items-center justify-between text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+              <span className="flex items-center gap-1">
+                <KeyRound className="size-3" /> Driver OTP Required
+              </span>
+              {order.assignedDriverName && (
+                <span className="truncate max-w-[110px] text-[#064e3b]">{order.assignedDriverName}</span>
+              )}
+            </div>
+            <button
+              onClick={() => (onOpenOtpModal ? onOpenOtpModal(order) : onUpdateStatus(order._id, "out_for_delivery"))}
+              disabled={isUpdating}
+              className="w-full bg-purple-700 text-white hover:bg-purple-800 py-2 rounded-xl font-bold text-xs transition disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+            >
+              {isUpdating ? <Loader2 className="size-3.5 animate-spin" /> : <ShieldCheck className="size-3.5" />}
+              <span>Verify OTP & Hand Over</span>
+            </button>
+          </div>
         )}
       </div>
     </div>

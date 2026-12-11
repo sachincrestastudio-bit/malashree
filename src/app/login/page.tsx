@@ -119,6 +119,8 @@ export default function LoginPage() {
         window.location.href = "/admin/dashboard";
       } else if (userRole === "kitchen_manager") {
         window.location.href = "/kitchen/dashboard";
+      } else if (userRole === "driver") {
+        window.location.href = "/delivery/dashboard";
       } else {
         window.location.href = "/profile";
       }

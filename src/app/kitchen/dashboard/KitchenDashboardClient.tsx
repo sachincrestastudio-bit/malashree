@@ -17,6 +17,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { updateKitchenOrderStatus } from "@/actions/kitchen/orders";
+import { PickupOtpModal, type PickupOtpOrderContext } from "@/components/kitchen/PickupOtpModal";
 
 interface TicketItem {
   name: string;
@@ -31,6 +32,11 @@ interface Ticket {
   customerName: string;
   customerPhone?: string;
   grandTotal: number;
+  hasPickupOtp?: boolean;
+  pickupOtpVerified?: boolean;
+  pickupOtpAttempts?: number;
+  assignedDriverName?: string | null;
+  assignedDriverPhone?: string | null;
   items: TicketItem[];
   createdAt: string;
 }
@@ -59,6 +65,7 @@ interface Props {
 export default function KitchenDashboardClient({ data }: Props) {
   const router = useRouter();
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [otpModalOrder, setOtpModalOrder] = useState<PickupOtpOrderContext | null>(null);
   const [tickets, setTickets] = useState<Ticket[]>(data.activeTickets || []);
   const [pendingCount, setPendingCount] = useState(data.pendingOrders);
   const [preparingCount, setPreparingCount] = useState(data.preparingOrders);
@@ -298,19 +305,26 @@ export default function KitchenDashboardClient({ data }: Props) {
 
                     {/* Status Badge */}
                     <td className="px-5 py-3.5">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
-                          ticket.orderStatus === "placed" || ticket.orderStatus === "accepted"
-                            ? "bg-amber-50 text-amber-800 border border-amber-300"
-                            : ticket.orderStatus === "preparing"
-                            ? "bg-blue-50 text-blue-800 border border-blue-300"
-                            : ticket.orderStatus === "ready"
-                            ? "bg-emerald-50 text-[#064e3b] border border-emerald-300"
-                            : "bg-gray-100 text-gray-700"
-                        }`}
-                      >
-                        {ticket.orderStatus}
-                      </span>
+                      <div className="flex flex-col gap-1 items-start">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                            ticket.orderStatus === "placed" || ticket.orderStatus === "accepted"
+                              ? "bg-amber-50 text-amber-800 border border-amber-300"
+                              : ticket.orderStatus === "preparing"
+                              ? "bg-blue-50 text-blue-800 border border-blue-300"
+                              : ticket.orderStatus === "ready"
+                              ? "bg-emerald-50 text-[#064e3b] border border-emerald-300"
+                              : "bg-gray-100 text-gray-700"
+                          }`}
+                        >
+                          {ticket.orderStatus}
+                        </span>
+                        {ticket.orderStatus === "ready" && (
+                          <span className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                            Driver OTP Gate
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* Time */}
@@ -344,14 +358,24 @@ export default function KitchenDashboardClient({ data }: Props) {
                         </button>
                       ) : ticket.orderStatus === "ready" ? (
                         <button
-                          onClick={() => handleUpdateStatus(ticket.id, "out_for_delivery")}
+                          onClick={() =>
+                            setOtpModalOrder({
+                              orderId: ticket.id,
+                              orderNumber: ticket.orderNumber,
+                              customerName: ticket.customerName,
+                              itemCount: ticket.items.reduce((n, i) => n + (i.quantity || 1), 0),
+                              assignedDriverName: ticket.assignedDriverName,
+                              assignedDriverPhone: ticket.assignedDriverPhone,
+                              pickupOtpAttempts: ticket.pickupOtpAttempts,
+                            })
+                          }
                           disabled={updatingId === ticket.id}
                           className="px-3.5 py-1.5 rounded-xl bg-purple-700 text-white font-bold text-xs hover:bg-purple-800 transition shadow-2xs cursor-pointer inline-flex items-center gap-1.5"
                         >
                           {updatingId === ticket.id ? (
                             <Loader2 className="size-3.5 animate-spin" />
                           ) : null}
-                          <span>Hand to Rider</span>
+                          <span>Verify OTP & Hand Over</span>
                         </button>
                       ) : null}
                     </td>
@@ -362,6 +386,19 @@ export default function KitchenDashboardClient({ data }: Props) {
           </table>
         </div>
       </div>
+
+      <PickupOtpModal
+        order={otpModalOrder}
+        onClose={() => setOtpModalOrder(null)}
+        onVerified={({ orderId }) => {
+          setOtpModalOrder(null);
+          setTickets((prev) =>
+            prev.map((t) => (t.id === orderId ? { ...t, orderStatus: "out_for_delivery" } : t))
+          );
+          setReadyCount((c) => Math.max(0, c - 1));
+          router.refresh();
+        }}
+      />
     </div>
   );
 }

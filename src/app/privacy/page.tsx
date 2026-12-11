@@ -68,7 +68,7 @@ export default function PrivacyPage() {
       <p>We may share your information with:</p>
       <ul>
         <li><strong>Delivery Partners:</strong> Name, phone number, and delivery address to fulfil your order.</li>
-        <li><strong>Payment Processors:</strong> Razorpay and other PCI-DSS compliant payment service providers.</li>
+        <li><strong>Payment Processors:</strong> Cashfree Payments and other PCI-DSS compliant payment service providers.</li>
         <li><strong>Service Providers:</strong> Cloud hosting, SMS/email delivery, analytics, and customer support tools.</li>
         <li><strong>Legal Authorities:</strong> When required by law, court order, or government regulation.</li>
       </ul>

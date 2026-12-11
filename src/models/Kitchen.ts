@@ -5,7 +5,9 @@ const KitchenSchema = new Schema(
   {
     name: { type: String, required: true },
     code: { type: String, required: true, unique: true },
+    area: { type: String },
     address: { type: String },
+    phone: { type: String },
     location: {
       type: { type: String, enum: ["Point"], default: "Point" },
       coordinates: { type: [Number], required: true }, // [longitude, latitude]

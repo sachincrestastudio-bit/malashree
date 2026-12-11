@@ -29,6 +29,9 @@ export interface UserLocationState {
   distanceKm?: number;
   etaMin?: number;
   kitchenName?: string;
+  kitchenId?: string;
+  branchCode?: string;
+  isOutsideDeliveryArea?: boolean;
 }
 
 type State = {
@@ -113,15 +116,18 @@ export const useStore = create<State>()(
           });
         }
       },
-      removeFromCart: (dishId) => set({ cart: get().cart.filter((c) => c.dishId !== dishId) }),
-      setQty: (dishId, qty) =>
-        set({
-          cart:
-            qty <= 0
-              ? get().cart.filter((c) => c.dishId !== dishId)
-              : get().cart.map((c) => (c.dishId === dishId ? { ...c, qty } : c)),
-        }),
-      clearCart: () => set({ cart: [] }),
+      removeFromCart: (dishId) => {
+        const nextCart = get().cart.filter((c) => c.dishId !== dishId);
+        set({ cart: nextCart, ...(nextCart.length === 0 ? { cartTotals: null } : {}) });
+      },
+      setQty: (dishId, qty) => {
+        const nextCart =
+          qty <= 0
+            ? get().cart.filter((c) => c.dishId !== dishId)
+            : get().cart.map((c) => (c.dishId === dishId ? { ...c, qty } : c));
+        set({ cart: nextCart, ...(nextCart.length === 0 ? { cartTotals: null } : {}) });
+      },
+      clearCart: () => set({ cart: [], cartTotals: null }),
       profile: null,
       setProfile: (p) => set({ profile: p }),
       updateProfile: (partial) => {
@@ -141,7 +147,6 @@ export const useStore = create<State>()(
       locationResolved: false,
       resolveLocation: (branchId) => {
         set({ branchId, locationResolved: true });
-        setAssignedKitchen(branchId).catch(console.error);
       },
       userLocation: null,
       setUserLocation: (loc) => set({ userLocation: loc }),

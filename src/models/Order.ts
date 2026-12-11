@@ -24,20 +24,39 @@ const OrderSchema = new Schema(
     pickedUpTime: { type: Date },
     deliveryDistance: { type: Number },
 
+    // Driver Pickup Verification OTP
+    pickupOtp: { type: String, default: null },
+    pickupOtpGeneratedAt: { type: Date, default: null },
+    pickupOtpVerified: { type: Boolean, default: false },
+    pickupOtpVerifiedAt: { type: Date, default: null },
+    pickupOtpVerifiedBy: { type: String, default: null },
+    pickupOtpAttempts: { type: Number, default: 0 },
+    collectedByDriverName: { type: String, default: null },
+    collectedByDriverPhone: { type: String, default: null },
+
     // Pidge Logistics Integration
     pidgeOrderId: { type: String, default: null },
     pidgeTrackingUrl: { type: String, default: null },
+    pidgeTrackCode: { type: String, default: null },
+    pidgeCarrierName: { type: String, default: null },
     pidgeStatus: { type: String, default: null },
     pidgeRiderName: { type: String, default: null },
     pidgeRiderPhone: { type: String, default: null },
+    pidgeDriverLat: { type: Number, default: null },
+    pidgeDriverLng: { type: Number, default: null },
+    pidgeDriverUpdatedAt: { type: Date, default: null },
 
     // Snapshot of the address
     deliveryAddress: {
       label: { type: String, default: "home" },
+      fullAddress: { type: String },
       street: { type: String, required: true },
       city: { type: String, required: true },
       state: { type: String, required: true },
       zipCode: { type: String, required: true },
+      latitude: { type: Number },
+      longitude: { type: Number },
+      contactPhone: { type: String },
     },
 
     items: [OrderItemSchema],

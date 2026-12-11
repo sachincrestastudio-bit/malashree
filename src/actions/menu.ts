@@ -5,26 +5,32 @@ import { CategoryService } from "../services/CategoryService";
 import { getAssignedKitchenId } from "./kitchen";
 import { Kitchen } from "../models/Kitchen";
 import { connectToDatabase } from "../database/mongoose";
+import { getCached } from "../lib/serverCache";
 import mongoose from "mongoose";
 
 // Helper to validate and fetch kitchen ID for menu operations
 const getKitchenContext = async (requestedBranchCode?: string) => {
-  await connectToDatabase();
-
   if (requestedBranchCode) {
-    const isObjectId = mongoose.Types.ObjectId.isValid(requestedBranchCode);
-    const kitchen = (await Kitchen.findOne({
-      $or: [
-        { code: new RegExp(`^${requestedBranchCode}$`, "i") },
-        ...(isObjectId ? [{ _id: requestedBranchCode }] : []),
-      ],
-      status: "active",
-      deletedAt: null,
-    }).lean()) as any;
-
-    if (kitchen) {
-      return kitchen._id.toString();
-    }
+    const resolved = await getCached(
+      `kitchen:id:${requestedBranchCode.toLowerCase().trim()}`,
+      60_000,
+      async () => {
+        await connectToDatabase();
+        const isObjectId = mongoose.Types.ObjectId.isValid(requestedBranchCode);
+        const kitchen = (await Kitchen.findOne({
+          $or: [
+            { code: new RegExp(`^${requestedBranchCode}$`, "i") },
+            ...(isObjectId ? [{ _id: requestedBranchCode }] : []),
+          ],
+          status: "active",
+          deletedAt: null,
+        })
+          .select("_id")
+          .lean()) as any;
+        return kitchen ? kitchen._id.toString() : null;
+      }
+    );
+    if (resolved) return resolved;
   }
 
   // Check stored cookie / user assigned kitchen (Read-only, no cookie set during RSC)
@@ -37,13 +43,14 @@ const getKitchenContext = async (requestedBranchCode?: string) => {
 
   // Fallback to default active kitchen if no cookie is set
   if (!kitchenId) {
-    const defaultKitchen = (await Kitchen.findOne({ status: "active", deletedAt: null })
-      .sort({ name: 1 })
-      .lean()) as any;
-
-    if (defaultKitchen) {
-      kitchenId = defaultKitchen._id.toString();
-    }
+    kitchenId = await getCached("kitchen:id:default", 60_000, async () => {
+      await connectToDatabase();
+      const defaultKitchen = (await Kitchen.findOne({ status: "active", deletedAt: null })
+        .sort({ name: 1 })
+        .select("_id")
+        .lean()) as any;
+      return defaultKitchen ? defaultKitchen._id.toString() : null;
+    });
   }
 
   return kitchenId || requestedBranchCode || "";

@@ -1,11 +1,27 @@
 "use server";
 
 import { PidgeService } from "@/services/delivery/PidgeService";
+import { PickupOtpService } from "@/services/delivery/PickupOtpService";
 import { connectToDatabase } from "@/database/mongoose";
 import { Order } from "@/models/Order";
 import { Kitchen } from "@/models/Kitchen";
 import { User } from "@/models/User";
 import { revalidatePath } from "next/cache";
+
+export async function getPidgeEnvironmentInfoAction() {
+  try {
+    const info = await PidgeService.getPublicConfigInfo();
+    return { success: true, ...info };
+  } catch (err: any) {
+    return {
+      success: false,
+      baseUrl: "https://api.pidge.in",
+      username: "",
+      isStaging: false,
+      error: err.message,
+    };
+  }
+}
 
 export async function testPidgeAuthAction() {
   try {
@@ -125,11 +141,13 @@ export async function createDummyPidgeOrderAction(params: {
     const customerPhone = params.customerPhone || "9876543210";
     const customerAddress =
       params.customerAddress || "Flat 402, Sunshine Heights, Kunal Icon Road, Pimple Saudagar, Pune";
+    const pickupOtp = PickupOtpService.generateCode();
 
     // 1. Call Pidge real order creation API (+ immediate GET order details)
     const taskResult = await PidgeService.createDeliveryTask({
       orderId: `dummy_${timestamp}`,
       orderNumber: dummyOrderNumber,
+      pickupOtp,
       pickup: {
         name: "Malashree Pure Veg (HQ)",
         phone: "9876543210",
@@ -202,6 +220,10 @@ export async function createDummyPidgeOrderAction(params: {
         pidgeStatus: taskResult.status,
         pidgeRiderName: taskResult.riderName || null,
         pidgeRiderPhone: taskResult.riderPhone || null,
+        pickupOtp,
+        pickupOtpGeneratedAt: new Date(),
+        pickupOtpVerified: false,
+        pickupOtpAttempts: 0,
         deliveryAddress: {
           label: "home",
           street: customerAddress,

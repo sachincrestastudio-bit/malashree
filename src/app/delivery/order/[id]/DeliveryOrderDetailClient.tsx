@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  ArrowLeft, Navigation, Phone, CheckCircle, Store, MapPin, Package, RefreshCw, Compass
+  ArrowLeft, Navigation, Phone, CheckCircle, Store, MapPin, Package, RefreshCw, Compass, KeyRound, Copy, Check, ShieldCheck
 } from "lucide-react";
 import { DeliveryMap } from "@/components/DeliveryMap";
 import { updateOrderStatus, updateDriverGps } from "@/actions/delivery/orders";
@@ -20,6 +20,16 @@ export function DeliveryOrderDetailClient({ order, driverId }: DeliveryOrderDeta
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trackingGps, setTrackingGps] = useState(false);
+  const [copiedOtp, setCopiedOtp] = useState(false);
+
+  // Auto-refresh while waiting for kitchen counter OTP verification
+  useEffect(() => {
+    if (order.orderStatus !== "ready") return;
+    const timer = setInterval(() => {
+      router.refresh();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [order.orderStatus, router]);
 
   // Parse Kitchen Location
   const kitchenLat = order.kitchen?.location?.coordinates?.[1] || 18.5987;
@@ -231,28 +241,79 @@ export function DeliveryOrderDetailClient({ order, driverId }: DeliveryOrderDeta
           </div>
         )}
 
+        {/* Pickup OTP Section for Collecting Driver */}
+        {order.orderStatus === "ready" && order.pickupOtp && (
+          <div className="px-4">
+            <div className="bg-gradient-to-br from-blue-950/70 to-slate-950 border border-blue-800/70 rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-blue-300 flex items-center gap-1.5">
+                  <KeyRound className="w-4 h-4 text-amber-400" />
+                  Product Pickup Verification OTP
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(order.pickupOtp);
+                    setCopiedOtp(true);
+                    setTimeout(() => setCopiedOtp(false), 1800);
+                  }}
+                  className="text-[11px] font-bold text-blue-300 hover:text-white flex items-center gap-1 bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-700 cursor-pointer"
+                >
+                  {copiedOtp ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedOtp ? "Copied" : "Copy"}
+                </button>
+              </div>
+
+              <div className="flex items-center justify-center gap-3 py-1">
+                {String(order.pickupOtp)
+                  .split("")
+                  .map((digit: string, idx: number) => (
+                    <div
+                      key={idx}
+                      className="w-12 h-14 rounded-xl bg-slate-900 border-2 border-amber-400/50 flex items-center justify-center font-mono text-2xl font-black text-amber-300 shadow-inner"
+                    >
+                      {digit}
+                    </div>
+                  ))}
+              </div>
+
+              <p className="text-xs text-slate-300 text-center">
+                Show or read this 4-digit OTP to the <strong className="text-white">{order.kitchenName}</strong> staff to collect the product.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Action Button */}
-        <div className="p-4 bg-slate-900 border-t border-slate-800 sticky bottom-0">
+        <div className="p-4 bg-slate-900 border-t border-slate-800 sticky bottom-0 space-y-2">
           {order.orderStatus === "ready" && (
             <button
-              disabled={loading}
-              onClick={() => handleStatusUpdate("out_for_delivery")}
-              className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3.5 rounded-xl transition-all text-base shadow-lg shadow-blue-900/30 flex items-center justify-center gap-2 disabled:opacity-50"
+              type="button"
+              onClick={() => router.refresh()}
+              className="w-full bg-slate-800 hover:bg-slate-700 border border-blue-700/50 text-blue-300 font-bold py-3.5 rounded-xl transition-all text-sm flex items-center justify-center gap-2 cursor-pointer"
             >
-              {loading ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Package className="w-5 h-5" />}
-              Confirm Order Pickup
+              <RefreshCw className="w-4 h-4" />
+              Waiting for Kitchen OTP Handover · Tap to Refresh
             </button>
           )}
 
           {order.orderStatus === "out_for_delivery" && (
-            <button
-              disabled={loading}
-              onClick={() => handleStatusUpdate("delivered")}
-              className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3.5 rounded-xl transition-all text-base shadow-lg shadow-emerald-900/30 flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              {loading ? <RefreshCw className="w-5 h-5 animate-spin" /> : <CheckCircle className="w-5 h-5" />}
-              Mark Order Delivered
-            </button>
+            <>
+              {order.pickupOtpVerified && (
+                <div className="text-[11px] font-bold text-emerald-400 flex items-center justify-center gap-1.5 pb-1">
+                  <ShieldCheck className="w-4 h-4" />
+                  Pickup OTP verified at kitchen
+                </div>
+              )}
+              <button
+                disabled={loading}
+                onClick={() => handleStatusUpdate("delivered")}
+                className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3.5 rounded-xl transition-all text-base shadow-lg shadow-emerald-900/30 flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {loading ? <RefreshCw className="w-5 h-5 animate-spin" /> : <CheckCircle className="w-5 h-5" />}
+                Mark Order Delivered
+              </button>
+            </>
           )}
 
           {order.orderStatus === "delivered" && (

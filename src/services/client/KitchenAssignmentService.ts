@@ -3,9 +3,12 @@ import { calculateHaversineDistance } from '../../utils/client/locationUtils';
 import { BRANCHES } from '../../lib/data';
 
 const KITCHENS_COORDS: Record<string, { lat: number; lng: number; radiusKm: number }> = {
-  "pimple-saudagar": { lat: 18.5989276, lng: 73.7978578, radiusKm: 15 },
-  "sangvi": { lat: 18.5814833, lng: 73.8174781, radiusKm: 15 },
-  "chinchwad": { lat: 18.6319125, lng: 73.7935409, radiusKm: 15 },
+  "pimple-saudagar": { lat: 18.5989276, lng: 73.7978578, radiusKm: 10 },
+  "sangvi": { lat: 18.5814833, lng: 73.8174781, radiusKm: 10 },
+  "pimpri": { lat: 18.6163301, lng: 73.8008911, radiusKm: 10 },
+  "chinchwad-station": { lat: 18.6275, lng: 73.7997, radiusKm: 10 },
+  "chinchwad-gaon": { lat: 18.6350, lng: 73.7850, radiusKm: 10 },
+  "kalewadi": { lat: 18.6171116, lng: 73.7842948, radiusKm: 10 },
 };
 
 export interface KitchenAssignmentResult {

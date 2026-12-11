@@ -4,7 +4,7 @@ const { Schema, model, models } = mongoose;
 const TransactionSchema = new Schema(
   {
     transactionId: { type: String, unique: true, sparse: true }, // Gateway's actual transaction ID (e.g. pay_234)
-    gateway: { type: String, enum: ["razorpay", "cod", "stripe", "phonepe"], required: true },
+    gateway: { type: String, enum: ["cashfree", "razorpay", "cod", "stripe", "phonepe"], required: true },
     gatewayOrderId: { type: String, unique: true, sparse: true }, // Gateway's order ID (e.g. order_123)
 
     customer: { type: Schema.Types.ObjectId, ref: "User", required: true },

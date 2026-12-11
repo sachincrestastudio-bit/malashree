@@ -25,7 +25,7 @@ export const getCurrentUser = async () => {
       name: user.name,
       email: user.email,
       phone: user.phone || "",
-      address: user.address || "Pimple Saudagar, Pune",
+      address: user.address || "",
       role: user.role,
       assignedKitchen: user.assignedKitchen ? user.assignedKitchen.toString() : null,
       joinedDate: user.createdAt ? new Date(user.createdAt).toLocaleDateString("en-IN") : "-",
@@ -49,24 +49,44 @@ export const getUserOrders = async () => {
     await connectToDatabase();
 
     const rawOrders = await Order.find({ customer: user.id, deletedAt: null })
+      .populate("driverId", "name phone")
       .sort({ createdAt: -1 })
       .lean();
 
-    return rawOrders.map((o: any) => ({
-      id: o.orderNumber || o._id.toString(),
-      mongoId: o._id.toString(),
-      date: o.createdAt ? new Date(o.createdAt).toISOString() : new Date().toISOString(),
-      dateFormatted: o.createdAt ? new Date(o.createdAt).toLocaleString("en-IN") : "-",
-      status: o.orderStatus || "placed",
-      paymentStatus: o.paymentStatus || "pending",
-      items: (o.items || []).map((i: any) => ({
-        dishName: i.dishName || "Dishes",
-        qty: i.quantity || 1,
-        price: i.price || 0,
-      })),
-      total: o.grandTotal || 0,
-      kitchenName: o.kitchenName || "Malashree Kitchen",
-    }));
+    return rawOrders.map((o: any) => {
+      const normalizedUrl =
+        o.pidgeTrackingUrl && o.pidgeTrackingUrl.includes("?track_code=")
+          ? o.pidgeTrackingUrl.replace("?track_code=", "?t=")
+          : o.pidgeTrackingUrl || null;
+
+      return {
+        id: o.orderNumber || o._id.toString(),
+        orderNumber: o.orderNumber || o._id.toString(),
+        mongoId: o._id.toString(),
+        date: o.createdAt ? new Date(o.createdAt).toISOString() : new Date().toISOString(),
+        createdAt: o.createdAt ? new Date(o.createdAt).toISOString() : new Date().toISOString(),
+        dateFormatted: o.createdAt ? new Date(o.createdAt).toLocaleString("en-IN") : "-",
+        status: o.orderStatus || "placed",
+        orderStatus: o.orderStatus || "placed",
+        paymentStatus: o.paymentStatus || "pending",
+        pidgeOrderId: o.pidgeOrderId || null,
+        pidgeStatus: o.pidgeStatus || null,
+        pidgeCarrierName: o.pidgeCarrierName || null,
+        pidgeTrackingUrl: normalizedUrl,
+        riderName: o.collectedByDriverName || o.pidgeRiderName || o.driverId?.name || null,
+        riderPhone: o.collectedByDriverPhone || o.pidgeRiderPhone || o.driverId?.phone || null,
+        items: (o.items || []).map((i: any) => ({
+          dishName: i.dishName || "Dishes",
+          name: i.dishName || "Dishes",
+          qty: i.quantity || 1,
+          quantity: i.quantity || 1,
+          price: i.price || 0,
+        })),
+        total: o.grandTotal || 0,
+        totalAmount: o.grandTotal || 0,
+        kitchenName: o.kitchenName || "Malashree Kitchen",
+      };
+    });
   } catch (err: any) {
     if (err?.digest === "DYNAMIC_SERVER_USAGE" || err?.message?.includes("DYNAMIC_SERVER_USAGE")) {
       return [];

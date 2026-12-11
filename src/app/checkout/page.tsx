@@ -18,11 +18,13 @@ import {
   Receipt,
   ShieldCheck,
   Info,
+  LocateFixed,
 } from "lucide-react";
 import { Header } from "@/components/Header";
 import { BillSummaryDrawer } from "@/components/BillSummaryDrawer";
 import { useStore } from "@/lib/store";
-import { getAssignedKitchenDetails } from "@/actions/kitchen";
+import { getAssignedKitchenDetails, matchAddressToKitchen, findNearestKitchenAndAssign } from "@/actions/kitchen";
+import { requestGPSLocation } from "@/services/client/LocationService";
 import { getKitchenMenu } from "@/actions/menu";
 import { syncCartWithServer, getCartDishDetails } from "@/actions/cart";
 import { placeOrder } from "@/actions/checkout";
@@ -37,20 +39,114 @@ export default function CheckoutPage() {
   const kitchenMenu = useStore((s) => s.kitchenMenu);
   const setKitchenMenu = useStore((s) => s.setKitchenMenu);
   const userLocation = useStore((s) => s.userLocation);
+  const resolveLocation = useStore((s) => s.resolveLocation);
+  const setUserLocation = useStore((s) => s.setUserLocation);
 
   const [dbDishes, setDbDishes] = useState<any[]>([]);
   const [kitchenDetails, setKitchenDetails] = useState<any>(null);
+  const [matchingAddress, setMatchingAddress] = useState(false);
+  const [addressMatchNote, setAddressMatchNote] = useState<string | null>(null);
   const [pay, setPay] = useState<string>("upi");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [donePidgeId, setDonePidgeId] = useState<string | null>(null);
   const [showBillDrawer, setShowBillDrawer] = useState(false);
   const [settings, setSettings] = useState<any>(null);
   const [deliveryAddress, setDeliveryAddress] = useState(
-    profile?.address || "Flat 402, Green Acres, Pimple Saudagar, Pune"
+    profile?.address || userLocation?.label || "Flat 402, Green Acres, Pimple Saudagar, Pune"
   );
+  const [contactPhone, setContactPhone] = useState(profile?.phone || "");
+  const [specialInstructions, setSpecialInstructions] = useState("");
 
   const nav = useRouter();
+
+  const loadCashfreeSdk = (): Promise<any> => {
+    return new Promise((resolve, reject) => {
+      if (typeof window === "undefined") return reject(new Error("Browser required"));
+      if ((window as any).Cashfree) return resolve((window as any).Cashfree);
+
+      const existing = document.querySelector('script[data-cashfree-sdk="v3"]') as HTMLScriptElement | null;
+      if (existing) {
+        existing.addEventListener("load", () => resolve((window as any).Cashfree));
+        existing.addEventListener("error", () => reject(new Error("Failed to load Cashfree SDK")));
+        return;
+      }
+
+      const script = document.createElement("script");
+      script.src = "https://sdk.cashfree.com/js/v3/cashfree.js";
+      script.async = true;
+      script.dataset.cashfreeSdk = "v3";
+      script.onload = () => resolve((window as any).Cashfree);
+      script.onerror = () => reject(new Error("Failed to load Cashfree payment SDK"));
+      document.body.appendChild(script);
+    });
+  };
+
+  // Handle Cashfree return_url callback (?cf_order_id=...) if redirected from gateway
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const returnedOrderId = params.get("cf_order_id");
+    if (!returnedOrderId) return;
+
+    const rawPending = window.sessionStorage.getItem("malashree_pending_cf_checkout");
+    if (!rawPending) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoading(true);
+        setError(null);
+        const pending = JSON.parse(rawPending);
+
+        const verifyRes = await fetch("/api/payments/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orderId: returnedOrderId, paymentMethod: pending.pay || "upi" }),
+        });
+        const verifyData = await verifyRes.json();
+        if (!verifyRes.ok || !verifyData.verified) {
+          throw new Error(verifyData.error || "Cashfree payment verification failed.");
+        }
+
+        const res: any = await placeOrder(
+          pending.cart,
+          pending.coupon,
+          pending.address,
+          pending.pay,
+          pending.branchId,
+          {
+            ...pending.deliveryDetails,
+            cashfreeOrderId: returnedOrderId,
+            cashfreePaymentId: verifyData.transactionId || null,
+          },
+        );
+
+        window.sessionStorage.removeItem("malashree_pending_cf_checkout");
+        if (!cancelled) {
+          setLoading(false);
+          if (res.success && res.orderNumber) {
+            setDone(res.orderNumber);
+            setDonePidgeId(res.pidgeOrderId || null);
+            clearCart();
+            setTimeout(() => nav.push(`/orders/${res.orderNumber}/track`), 1800);
+          } else {
+            setError(res.error || "Failed to finalize order after payment.");
+          }
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          setLoading(false);
+          setError(err?.message || "Payment verification failed.");
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Load system settings (GST %, packaging, delivery threshold)
   useEffect(() => {
@@ -64,10 +160,52 @@ export default function CheckoutPage() {
   }, []);
 
   useEffect(() => {
-    getAssignedKitchenDetails().then((details) => {
-      if (details) setKitchenDetails(details);
+    let mounted = true;
+    getAssignedKitchenDetails(branchId).then((details) => {
+      if (mounted && details) setKitchenDetails(details);
     });
-  }, []);
+    return () => {
+      mounted = false;
+    };
+  }, [branchId, userLocation?.kitchenId]);
+
+  const handleMatchDeliveryAddress = async () => {
+    const query = deliveryAddress.trim();
+    if (!query) return;
+    setMatchingAddress(true);
+    setAddressMatchNote(null);
+    const res: any = await matchAddressToKitchen(query);
+    setMatchingAddress(false);
+
+    if (res?.success && res?.nearestKitchen) {
+      const nk = res.nearestKitchen;
+      const code = nk.code || nk.id;
+      resolveLocation(code);
+      setUserLocation({
+        lat: res.resolvedLat || nk.latitude,
+        lng: res.resolvedLng || nk.longitude,
+        distanceKm: nk.distanceKm,
+        etaMin: nk.etaMin,
+        kitchenName: nk.name,
+        kitchenId: nk.id,
+        branchCode: nk.code,
+        isOutsideDeliveryArea: Boolean(res.isOutsideDeliveryArea),
+        label: res.resolvedLabel || query,
+      });
+      setKitchenDetails({
+        _id: nk.id,
+        name: nk.name,
+        code: nk.code,
+        area: nk.area,
+        address: nk.address,
+      });
+      setAddressMatchNote(
+        `Matched ${nk.name} (${nk.distanceKm} km away · ~${nk.etaMin} mins)`
+      );
+    } else if (res?.error) {
+      setAddressMatchNote(res.error);
+    }
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -132,21 +270,183 @@ export default function CheckoutPage() {
   const total = Math.max(0, subtotal + packaging + delivery + platformFee + gst - discount);
   const coupon = cartTotals?.couponCode || null;
 
+  const handleUseGpsLocation = async () => {
+    setMatchingAddress(true);
+    setAddressMatchNote(null);
+    try {
+      const coords = await requestGPSLocation();
+      const res: any = await findNearestKitchenAndAssign(coords.latitude, coords.longitude);
+      if (res?.success && res?.nearestKitchen) {
+        const nk = res.nearestKitchen;
+        const code = nk.code || nk.id;
+        resolveLocation(code);
+        setUserLocation({
+          lat: coords.latitude,
+          lng: coords.longitude,
+          distanceKm: nk.distanceKm,
+          etaMin: nk.etaMin,
+          kitchenName: nk.name,
+          kitchenId: nk.id,
+          branchCode: nk.code,
+          isOutsideDeliveryArea: Boolean(res.isOutsideDeliveryArea),
+          label: nk.area || deliveryAddress || "Current GPS Location",
+        });
+        setKitchenDetails({
+          _id: nk.id,
+          name: nk.name,
+          code: nk.code,
+          area: nk.area,
+          address: nk.address,
+        });
+        setAddressMatchNote(
+          `GPS locked (${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}) -> Matched ${nk.name} (${nk.distanceKm} km away)`
+        );
+      } else {
+        setAddressMatchNote(res?.error || "Could not match nearest kitchen for GPS coordinates.");
+      }
+    } catch (err: any) {
+      setAddressMatchNote(err?.message || "GPS permission denied or unavailable.");
+    } finally {
+      setMatchingAddress(false);
+    }
+  };
+
   const handlePlaceOrder = async () => {
+    if (pay === "cod") {
+      setError("Cash on Delivery (COD) is currently unavailable. Please choose UPI, Card, or Net Banking via Cashfree.");
+      return;
+    }
+
+    if (!contactPhone.trim()) {
+      setError("Please enter a valid 10-digit mobile number for the delivery partner.");
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
     const address = deliveryAddress.trim() || "Pimple Saudagar, Pune";
-    const res = await placeOrder(cart, coupon, address, pay);
+    const latestLoc = useStore.getState().userLocation;
+    const latestBranchId = useStore.getState().branchId;
+    const deliveryPayload = {
+      lat: latestLoc?.lat ?? null,
+      lng: latestLoc?.lng ?? null,
+      contactPhone: contactPhone.trim(),
+      specialInstructions: specialInstructions.trim() || null,
+    };
 
-    setLoading(false);
+    try {
+      // Step 1: Create Cashfree PG order session on server
+      const createRes = await fetch("/api/payments/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          preferredBranchIdentifier: latestBranchId,
+          items: cart,
+          deliveryFee: delivery,
+          gateway: "cashfree",
+          couponCode: coupon,
+          customerPhone: contactPhone.trim(),
+        }),
+      });
 
-    if (res.success && res.orderNumber) {
-      setDone(res.orderNumber);
-      clearCart();
-      setTimeout(() => nav.push(`/orders/${res.orderNumber}/track`), 1800);
-    } else {
-      setError(res.error || "Failed to place order. Please check your credentials.");
+      const paymentOrder = await createRes.json();
+      if (!createRes.ok) {
+        throw new Error(paymentOrder?.error || "Could not initiate Cashfree payment.");
+      }
+
+      let verifiedPaymentId: string | null = null;
+
+      // Step 2: If live/sandbox Cashfree API keys are configured, launch Cashfree Checkout v3
+      if (!paymentOrder.isMock && paymentOrder.paymentSessionId) {
+        if (typeof window !== "undefined") {
+          window.sessionStorage.setItem(
+            "malashree_pending_cf_checkout",
+            JSON.stringify({
+              cart,
+              coupon,
+              address,
+              pay,
+              branchId: latestBranchId,
+              deliveryDetails: deliveryPayload,
+            }),
+          );
+        }
+
+        const CashfreeFactory = await loadCashfreeSdk();
+        const cashfree = CashfreeFactory({
+          mode: paymentOrder.environment === "production" ? "production" : "sandbox",
+        });
+
+        const cfResult = await cashfree.checkout({
+          paymentSessionId: paymentOrder.paymentSessionId,
+          redirectTarget: "_modal",
+        });
+
+        if (cfResult?.error) {
+          throw new Error(cfResult.error.message || "Payment was cancelled or failed.");
+        }
+
+        const verifyRes = await fetch("/api/payments/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            orderId: paymentOrder.gatewayOrderId,
+            paymentMethod: pay,
+          }),
+        });
+        const verifyData = await verifyRes.json();
+        if (!verifyRes.ok || !verifyData.verified) {
+          throw new Error(verifyData?.error || "Payment verification with Cashfree failed.");
+        }
+        verifiedPaymentId = verifyData.transactionId || null;
+
+        if (typeof window !== "undefined") {
+          window.sessionStorage.removeItem("malashree_pending_cf_checkout");
+        }
+      } else {
+        // Cashfree Sandbox Mock fallback while keys aren't configured yet
+        const verifyRes = await fetch("/api/payments/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            orderId: paymentOrder.gatewayOrderId,
+            paymentMethod: pay,
+          }),
+        });
+        const verifyData = await verifyRes.json();
+        if (verifyRes.ok && verifyData.transactionId) {
+          verifiedPaymentId = verifyData.transactionId;
+        }
+      }
+
+      // Step 3: Place order, assign Pickup OTP & auto-dispatch to Pidge
+      const res: any = await placeOrder(
+        cart,
+        coupon,
+        address,
+        pay,
+        latestBranchId,
+        {
+          ...deliveryPayload,
+          cashfreeOrderId: paymentOrder.gatewayOrderId,
+          cashfreePaymentId: verifiedPaymentId,
+        },
+      );
+
+      setLoading(false);
+
+      if (res.success && res.orderNumber) {
+        setDone(res.orderNumber);
+        setDonePidgeId(res.pidgeOrderId || null);
+        clearCart();
+        setTimeout(() => nav.push(`/orders/${res.orderNumber}/track`), 1800);
+      } else {
+        setError(res.error || "Failed to place order. Please check your credentials.");
+      }
+    } catch (err: any) {
+      setLoading(false);
+      setError(err?.message || "Payment failed. Please try again.");
     }
   };
 
@@ -165,6 +465,11 @@ export default function CheckoutPage() {
           <p className="text-xs text-[#52635c]">
             Order <span className="font-bold text-[#0d261e]">#{done}</span> has been transmitted to Malashree Kitchen.
           </p>
+          {donePidgeId && (
+            <p className="text-[11px] font-bold text-[#064e3b] bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-1.5">
+              Pidge Dispatch ID: {donePidgeId}
+            </p>
+          )}
           <div className="pt-2">
             <Link
               href={`/orders/${done}/track`}
@@ -218,16 +523,78 @@ export default function CheckoutPage() {
                 </span>
               </div>
 
-              <input
-                type="text"
-                value={deliveryAddress}
-                onChange={(e) => setDeliveryAddress(e.target.value)}
-                placeholder="Flat, House no, Building, Street, Area"
-                className="w-full h-12 px-4 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-xs font-semibold text-[#0d261e] focus:outline-none focus:border-[#064e3b] focus:bg-white transition"
-              />
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={deliveryAddress}
+                  onChange={(e) => setDeliveryAddress(e.target.value)}
+                  onBlur={handleMatchDeliveryAddress}
+                  placeholder="Flat, House no, Building, Street, Area, Pincode"
+                  className="flex-1 h-12 px-4 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-xs font-semibold text-[#0d261e] focus:outline-none focus:border-[#064e3b] focus:bg-white transition"
+                />
+                <div className="flex gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleUseGpsLocation}
+                    disabled={matchingAddress}
+                    className="h-12 px-3.5 rounded-xl bg-white border border-[#064e3b]/30 text-[#064e3b] text-xs font-black hover:bg-emerald-50 transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                    title="Detect exact GPS latitude and longitude"
+                  >
+                    <LocateFixed className="size-3.5" />
+                    <span>GPS</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleMatchDeliveryAddress}
+                    disabled={matchingAddress}
+                    className="h-12 px-4 rounded-xl bg-[#064e3b] text-[#d4af37] text-xs font-black hover:bg-[#0a5c46] transition cursor-pointer disabled:opacity-50"
+                  >
+                    {matchingAddress ? "Matching..." : "Match Branch"}
+                  </button>
+                </div>
+              </div>
+              {typeof userLocation?.lat === "number" && typeof userLocation?.lng === "number" && (
+                <p className="text-[10px] font-mono text-[#064e3b] font-bold">
+                  Delivery Coordinates Ready for Pidge Map: {userLocation.lat.toFixed(5)}, {userLocation.lng.toFixed(5)}
+                </p>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <div>
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-[#52635c] block mb-1">
+                    Receiver Phone (For Rider) *
+                  </label>
+                  <input
+                    type="tel"
+                    value={contactPhone}
+                    onChange={(e) => setContactPhone(e.target.value)}
+                    placeholder="10-digit mobile number"
+                    className="w-full h-11 px-3.5 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-xs font-semibold text-[#0d261e] focus:outline-none focus:border-[#064e3b] focus:bg-white transition"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-[#52635c] block mb-1">
+                    Landmark / Rider Note
+                  </label>
+                  <input
+                    type="text"
+                    value={specialInstructions}
+                    onChange={(e) => setSpecialInstructions(e.target.value)}
+                    placeholder="e.g. Gate 2, call on arrival (Optional)"
+                    className="w-full h-11 px-3.5 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-xs font-semibold text-[#0d261e] focus:outline-none focus:border-[#064e3b] focus:bg-white transition"
+                  />
+                </div>
+              </div>
               <p className="text-[11px] text-[#52635c]">
-                Fulfilling Kitchen: <span className="font-bold text-[#0d261e]">{kitchenDetails?.name || "Malashree Kitchen"}</span> ({kitchenDetails?.area || "Pimple Saudagar"})
+                Fulfilling Kitchen:{" "}
+                <span className="font-bold text-[#0d261e]">
+                  {userLocation?.kitchenName || kitchenDetails?.name || "Malashree Kitchen"}
+                </span>{" "}
+                ({kitchenDetails?.area || userLocation?.label || "Pune"})
+                {userLocation?.distanceKm !== undefined ? ` · ${userLocation.distanceKm} km away` : ""}
               </p>
+              {addressMatchNote && (
+                <p className="text-[11px] font-bold text-[#064e3b]">{addressMatchNote}</p>
+              )}
             </section>
 
             {/* 2. Payment Options Selector */}
@@ -399,7 +766,7 @@ export default function CheckoutPage() {
             {/* Secure Payment Assurance */}
             <div className="bg-[#fbf9f4] rounded-2xl p-4 border border-[#e6e2d8] flex items-center gap-3 text-xs text-[#52635c]">
               <ShieldCheck className="size-5 text-[#064e3b] shrink-0" />
-              <span>100% Secure Encrypted Payments & Contactless Delivery</span>
+              <span>100% Secure Encrypted Payments powered by Cashfree Payments</span>
             </div>
           </div>
         </div>

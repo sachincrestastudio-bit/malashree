@@ -9,12 +9,17 @@ import { useStore } from "@/lib/store";
 export function FloatingDock() {
   const path = usePathname();
   const [isMounted, setIsMounted] = useState(false);
+  const [pendingPath, setPendingPath] = useState<string | null>(null);
   const cart = useStore((s) => s.cart);
   const cartCount = (cart || []).reduce((n, c) => n + (c?.qty || 0), 0);
 
   useEffect(() => {
     setIsMounted(true);
   }, []);
+
+  useEffect(() => {
+    setPendingPath(null);
+  }, [path]);
 
   // Do not render dock on internal portal pages, cart, checkout, or order tracking pages
   if (
@@ -29,6 +34,8 @@ export function FloatingDock() {
   ) {
     return null;
   }
+
+  const activePath = pendingPath ?? path;
 
   const mobileNavItems = [
     { to: "/", label: "Delivery", icon: Bike },
@@ -45,14 +52,18 @@ export function FloatingDock() {
       <div className="bg-[#064e3b]/95 backdrop-blur-xl border border-[#d4af37]/30 rounded-full px-3 py-1.5 shadow-[0_12px_36px_rgba(6,78,59,0.35)] flex items-center gap-1 text-white/80">
         {mobileNavItems.map((item) => {
           const isActive =
-            path === item.to || (item.to !== "/" && path?.startsWith(item.to));
+            activePath === item.to || (item.to !== "/" && activePath?.startsWith(item.to));
           const Icon = item.icon;
 
           return (
             <Link
               key={item.to}
               href={item.to}
-              className={`relative flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition-all duration-200 ${
+              prefetch={true}
+              onClick={() => {
+                if (item.to !== path) setPendingPath(item.to);
+              }}
+              className={`relative flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition-all duration-150 active:scale-95 ${
                 isActive
                   ? "text-[#064e3b] bg-[#d4af37] shadow-xs font-black"
                   : "text-white/80 hover:text-white hover:bg-white/10"

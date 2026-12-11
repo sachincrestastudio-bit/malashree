@@ -29,6 +29,7 @@ import {
   cancelPidgeOrderAction,
   simulateWebhookUpdateAction,
   getRecentPidgeOrdersAction,
+  getPidgeEnvironmentInfoAction,
 } from "@/actions/delivery/pidgeTestActions";
 
 interface ApiLogEntry {
@@ -137,6 +138,17 @@ function RawJsonViewer({
 }
 
 export function PidgeTestClient() {
+  // Active Pidge Environment Metadata
+  const [envInfo, setEnvInfo] = useState<{
+    baseUrl: string;
+    username: string;
+    isStaging: boolean;
+  }>({
+    baseUrl: "https://api.pidge.in",
+    username: "",
+    isStaging: false,
+  });
+
   // Live Raw API Feed
   const [apiLogs, setApiLogs] = useState<ApiLogEntry[]>([]);
 
@@ -203,6 +215,15 @@ export function PidgeTestClient() {
 
   useEffect(() => {
     loadRecentOrders();
+    getPidgeEnvironmentInfoAction().then((info) => {
+      if (info?.baseUrl) {
+        setEnvInfo({
+          baseUrl: info.baseUrl,
+          username: info.username || "",
+          isStaging: Boolean(info.isStaging),
+        });
+      }
+    });
   }, []);
 
   const handleCopy = (text: string, key: string) => {
@@ -487,30 +508,41 @@ export function PidgeTestClient() {
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#d4af37]/20 border border-[#d4af37]/40 text-[#d4af37] text-xs font-black uppercase tracking-wider">
-              <Bike className="size-3.5" /> Pidge Live Staging Console
+              <Bike className="size-3.5" />{" "}
+              {envInfo.isStaging ? "Pidge Live Staging Console" : "Pidge Live Production API Console"}
             </div>
             <h1 className="text-2xl sm:text-3xl font-black italic tracking-tight">
               Pidge API Verification & Raw Response Inspector
             </h1>
             <p className="text-sm text-white/80 max-w-2xl">
-              Calls <code className="text-[#d4af37]">https://store.dev.pidge.in</code> directly from Next.js server actions
-              and prints the verbatim HTTP endpoints, status codes, and raw JSON bodies returned by Pidge — with zero fabricated tracking numbers or dummy fees.
+              Calls <code className="text-[#d4af37]">{envInfo.baseUrl}</code>
+              {envInfo.username ? (
+                <>
+                  {" "}as <code className="text-[#d4af37]">{envInfo.username}</code>
+                </>
+              ) : null}{" "}
+              directly from Next.js server actions and prints verbatim HTTP endpoints, status codes, and raw JSON bodies returned by Pidge.
             </p>
+            {!envInfo.isStaging && (
+              <p className="text-xs font-bold text-amber-300 bg-amber-950/50 border border-amber-400/30 rounded-xl px-3 py-1.5 w-fit">
+                Production Mode Active — Creating an order dispatches a real rider unless cancelled.
+              </p>
+            )}
           </div>
 
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2.5">
             <div className="px-3 py-2 rounded-xl bg-white/10 border border-white/10 text-xs font-mono flex items-center gap-2">
               <span className="size-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>https://store.dev.pidge.in</span>
+              <span>{envInfo.baseUrl}</span>
             </div>
             <a
-              href="https://dashboard.dev.pidge.in"
+              href={envInfo.isStaging ? "https://dashboard.dev.pidge.in" : "https://dashboard.pidge.in"}
               target="_blank"
               rel="noopener noreferrer"
               className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-black text-xs uppercase tracking-wider flex items-center gap-2 border border-white/20 transition cursor-pointer"
             >
               <ExternalLink className="size-3.5 text-[#d4af37]" />
-              <span>Pidge Test Dashboard</span>
+              <span>{envInfo.isStaging ? "Pidge Test Dashboard" : "Pidge Dashboard"}</span>
             </a>
             <button
               onClick={handleTestAuth}
@@ -1401,7 +1433,7 @@ export function PidgeTestClient() {
                 Live Pidge HTTP Wire Log (Session History)
               </h2>
               <p className="text-xs text-[#52635c]">
-                Every direct HTTP request &amp; verbatim response from <code>https://store.dev.pidge.in</code> in this session. Also logged to your browser DevTools console and terminal stdout.
+                Every direct HTTP request &amp; verbatim response from <code>{envInfo.baseUrl}</code> in this session. Also logged to your browser DevTools console and terminal stdout.
               </p>
             </div>
           </div>

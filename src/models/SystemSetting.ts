@@ -20,6 +20,11 @@ const SystemSettingSchema = new Schema(
     pidgeBrandCode: { type: String, default: "MALASHREE" },
     imagekitPublicKey: { type: String, default: "" },
     imagekitUrlEndpoint: { type: String, default: "" },
+    cashfreeEnabled: { type: Boolean, default: true },
+    cashfreeEnv: { type: String, enum: ["sandbox", "production"], default: "sandbox" },
+    cashfreeAppId: { type: String, default: "" },
+    cashfreeSecretKey: { type: String, default: "" },
+    cashfreeWebhookSecret: { type: String, default: "" },
     isStoreOnline: { type: Boolean, default: true },
     maintenanceMode: { type: Boolean, default: false },
     maintenanceMessage: {

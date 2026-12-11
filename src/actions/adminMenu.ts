@@ -7,6 +7,7 @@ import { Kitchen } from "@/models/Kitchen";
 import { revalidatePath } from "next/cache";
 import { seedDatabase } from "@/actions/seed";
 import { requireAdmin } from "@/actions/authGuard";
+import { invalidateCache } from "@/lib/serverCache";
 
 /**
  * 1. Add a Universal Master Dish (Available across all branches by default)
@@ -50,6 +51,7 @@ export const addMasterDish = async (formData: {
       isAvailable: true,
     });
 
+    invalidateCache("menu:");
     revalidatePath("/admin/menu");
     revalidatePath("/menu");
     revalidatePath("/");
@@ -94,6 +96,7 @@ export const updateMasterDish = async (formData: {
 
     await dish.save();
 
+    invalidateCache("menu:");
     revalidatePath("/admin/menu");
     revalidatePath("/menu");
     revalidatePath("/");
@@ -150,6 +153,7 @@ export const updateBranchDishOverride = async (payload: {
 
     await dish.save();
 
+    invalidateCache("menu:");
     revalidatePath("/admin/menu");
     revalidatePath("/menu");
     revalidatePath("/");
@@ -191,6 +195,7 @@ export const bulkEnableAllMasterDishesForBranch = async (kitchenId: string) => {
       await dish.save();
     }
 
+    invalidateCache("menu:");
     revalidatePath("/admin/menu");
     revalidatePath("/menu");
     return { success: true, count: dishes.length };
@@ -230,6 +235,7 @@ export const bulkDisableAllMasterDishesForBranch = async (kitchenId: string) => 
       await dish.save();
     }
 
+    invalidateCache("menu:");
     revalidatePath("/admin/menu");
     revalidatePath("/menu");
     return { success: true, count: dishes.length };
@@ -262,6 +268,7 @@ export const bulkResetBranchPricesToMaster = async (kitchenId: string) => {
       }
     }
 
+    invalidateCache("menu:");
     revalidatePath("/admin/menu");
     revalidatePath("/menu");
     return { success: true, count: dishes.length };
@@ -311,6 +318,7 @@ export const updateMenuItemAvailability = async (id: string, isAvailable: boolea
     await requireAdmin();
     await connectToDatabase();
     await MenuItem.findByIdAndUpdate(id, { isAvailable });
+    invalidateCache("menu:");
     revalidatePath("/admin/menu");
     revalidatePath("/menu");
     return { success: true };
@@ -328,6 +336,7 @@ export const deleteMenuItem = async (id: string) => {
     await requireAdmin();
     await connectToDatabase();
     await MenuItem.findByIdAndDelete(id);
+    invalidateCache("menu:");
     revalidatePath("/admin/menu");
     revalidatePath("/menu");
     return { success: true };

@@ -12,7 +12,7 @@ interface TransactionItem {
   id: string;
   transactionId: string;
   gatewayOrderId: string;
-  gateway: "razorpay" | "cod" | "stripe" | "phonepe";
+  gateway: "cashfree" | "razorpay" | "cod" | "stripe" | "phonepe";
   customerName: string;
   customerEmail: string;
   kitchenName: string;
@@ -118,7 +118,7 @@ export default function AdminPaymentsClient({ transactions, kpis }: Props) {
             Payment <span className="italic text-emerald">Transactions</span>
           </h2>
           <p className="text-sm text-olive-dark mt-2 italic font-light">
-            {transactions.length} financial transactions recorded across Razorpay & COD.
+            {transactions.length} financial transactions recorded across Cashfree & COD.
           </p>
         </div>
       </div>
@@ -138,7 +138,7 @@ export default function AdminPaymentsClient({ transactions, kpis }: Props) {
 
         <div className="bg-white border border-ink/10 rounded-2xl p-5 shadow-sm">
           <div className="text-[10px] font-mono uppercase tracking-widest text-olive flex items-center justify-between">
-            <span>Online (Razorpay)</span>
+            <span>Online (Cashfree)</span>
             <CreditCard className="size-4 text-blue-600" />
           </div>
           <div className="font-display text-3xl font-bold text-ink mt-2">
@@ -189,7 +189,8 @@ export default function AdminPaymentsClient({ transactions, kpis }: Props) {
           className="h-11 px-4 bg-white border-2 border-ink/10 focus:border-ink outline-none text-sm text-ink font-mono"
         >
           <option value="all">All Gateways</option>
-          <option value="razorpay">Razorpay</option>
+          <option value="cashfree">Cashfree</option>
+          <option value="razorpay">Razorpay (Legacy)</option>
           <option value="cod">Cash on Delivery (COD)</option>
         </select>
 
@@ -245,7 +246,11 @@ export default function AdminPaymentsClient({ transactions, kpis }: Props) {
 
                     {/* Gateway */}
                     <td className="px-5 py-4">
-                      {t.gateway === "razorpay" ? (
+                      {t.gateway === "cashfree" ? (
+                        <span className="px-2 py-1 text-[9px] font-mono tracking-wider uppercase bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                          Cashfree
+                        </span>
+                      ) : t.gateway === "razorpay" ? (
                         <span className="px-2 py-1 text-[9px] font-mono tracking-wider uppercase bg-blue-50 border border-blue-200 text-blue-700 font-bold">
                           Razorpay
                         </span>

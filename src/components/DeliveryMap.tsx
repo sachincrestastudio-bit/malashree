@@ -15,6 +15,8 @@ interface DeliveryMapProps {
   customerLocation?: LocationPoint;
   driverLocation?: LocationPoint;
   height?: string;
+  theme?: "dark" | "light";
+  onRouteInfo?: (info: { distanceKm: number; durationMin: number }) => void;
 }
 
 const DynamicMap = dynamic(() => import("./DeliveryMapInner"), {

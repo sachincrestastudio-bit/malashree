@@ -21,11 +21,13 @@ import {
   FileText,
   Store,
   Sparkles,
+  XCircle,
 } from "lucide-react";
 import { Header } from "@/components/Header";
 import { useStore } from "@/lib/store";
 import { logoutUser } from "@/actions/auth";
 import { getUserOrders } from "@/actions/user";
+import { cancelCustomerOrderAction } from "@/actions/checkout";
 import { findDish } from "@/lib/data";
 
 export default function ProfilePage() {
@@ -35,6 +37,7 @@ export default function ProfilePage() {
   const [activeTab, setActiveTab] = useState<"orders" | "addresses" | "favorites">("orders");
   const [orders, setOrders] = useState<any[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
+  const [cancellingOrderNum, setCancellingOrderNum] = useState<string | null>(null);
 
   const favDishes = favorites.map((id) => findDish(id)).filter(Boolean);
 
@@ -65,6 +68,23 @@ export default function ProfilePage() {
     window.location.href = "/";
   };
 
+  const handleQuickCancelOrder = async (orderNumber: string) => {
+    setCancellingOrderNum(orderNumber);
+    const res: any = await cancelCustomerOrderAction(orderNumber);
+    setCancellingOrderNum(null);
+    if (!res?.success) {
+      alert(res?.error || "Failed to cancel order.");
+      return;
+    }
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.orderNumber === orderNumber || o.id === orderNumber
+          ? { ...o, status: "cancelled", orderStatus: "cancelled" }
+          : o
+      )
+    );
+  };
+
   const statusBadges: Record<string, { label: string; color: string; icon: any }> = {
     placed: { label: "Order Placed", color: "bg-blue-50 text-blue-700 border-blue-200", icon: Clock },
     preparing: { label: "Kitchen Preparing", color: "bg-amber-50 text-[#064e3b] border-amber-200", icon: RefreshCw },
@@ -87,7 +107,7 @@ export default function ProfilePage() {
     <div className="min-h-screen bg-[#fbf9f4] text-[#0d261e] font-sans antialiased pb-32">
       <Header />
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 space-y-4">
+      <main className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 space-y-4 animate-page-enter">
         {/* Profile Masthead Card */}
         <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#e6e2d8] shadow-2xs overflow-hidden">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -301,6 +321,41 @@ export default function ProfilePage() {
                       ))}
                     </div>
 
+                    {/* Assigned Rider & Contact Number */}
+                    {(order.riderName || order.riderPhone || order.pidgeCarrierName || order.pidgeOrderId) &&
+                      order.status !== "cancelled" && (
+                        <div className="px-3.5 py-2.5 rounded-2xl bg-[#fbf9f4] border border-[#e6e2d8] flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Truck className="size-4 text-[#064e3b] shrink-0" />
+                            <div className="min-w-0">
+                              <span className="font-extrabold text-[#0d261e] truncate block">
+                                {order.riderName ||
+                                  (order.pidgeCarrierName
+                                    ? `${order.pidgeCarrierName} Partner`
+                                    : "Pidge Delivery Partner")}
+                              </span>
+                              <span className="text-[11px] text-[#52635c] block">
+                                {order.riderPhone
+                                  ? `Phone: ${order.riderPhone}`
+                                  : order.pidgeStatus
+                                    ? `Pidge Status: ${order.pidgeStatus} · Rider contact updating...`
+                                    : "Rider details updating..."}
+                              </span>
+                            </div>
+                          </div>
+
+                          {order.riderPhone && (
+                            <a
+                              href={`tel:${order.riderPhone}`}
+                              className="px-3 py-1.5 rounded-xl bg-[#064e3b] text-[#d4af37] font-bold text-[11px] inline-flex items-center gap-1 hover:bg-[#0a5c46] transition"
+                            >
+                              <Phone className="size-3" />
+                              <span>Call {order.riderPhone}</span>
+                            </a>
+                          )}
+                        </div>
+                      )}
+
                     {/* Bottom Action Bar */}
                     <div className="pt-3 border-t border-gray-100 flex items-center justify-between">
                       <div className="text-xs">
@@ -309,8 +364,23 @@ export default function ProfilePage() {
                       </div>
 
                       <div className="flex items-center gap-2">
+                        {order.status !== "delivered" && order.status !== "cancelled" && (
+                          <button
+                            type="button"
+                            disabled={cancellingOrderNum === order.orderNumber}
+                            onClick={() => handleQuickCancelOrder(order.orderNumber || order.id)}
+                            className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+                          >
+                            {cancellingOrderNum === order.orderNumber ? (
+                              <RefreshCw className="size-3 animate-spin" />
+                            ) : (
+                              <XCircle className="size-3" />
+                            )}
+                            <span>Cancel</span>
+                          </button>
+                        )}
                         <Link
-                          href={`/orders/${order.orderNumber}/track`}
+                          href={`/orders/${order.orderNumber || order.id}/track`}
                           className="px-3.5 py-1.5 rounded-xl bg-[#064e3b] text-[#d4af37] font-bold text-xs hover:bg-[#0a5c46] transition flex items-center gap-1 shadow-2xs border border-[#d4af37]/30"
                         >
                           <span>Track Live</span>

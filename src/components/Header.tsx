@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useStore } from "@/lib/store";
 import { getBranch, findDish } from "@/lib/data";
 import {
@@ -17,12 +17,12 @@ import {
 } from "lucide-react";
 import { useMemo, useEffect, useState } from "react";
 import { requestGPSLocation } from "@/services/client/LocationService";
-import { findNearestKitchenAndAssign } from "@/actions/kitchen";
+import { findNearestKitchenAndAssign, getAssignedKitchenDetails, matchAddressToKitchen } from "@/actions/kitchen";
 import { LocationModal } from "@/components/LocationModal";
 
 export function Header() {
+  const router = useRouter();
   const branchId = useStore((s) => s.branchId);
-  const setBranch = useStore((s) => s.setBranch);
   const resolveLocation = useStore((s) => s.resolveLocation);
   const userLocation = useStore((s) => s.userLocation);
   const setUserLocation = useStore((s) => s.setUserLocation);
@@ -36,49 +36,92 @@ export function Header() {
   const cartTotals = useStore((s) => s.cartTotals);
 
   const [showLocationModal, setShowLocationModal] = useState(false);
+  const [pendingPath, setPendingPath] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPendingPath(null);
+  }, [path]);
 
   // Auto-detect nearest branch on initial load if not yet resolved
   useEffect(() => {
-    if (!locationResolved && typeof window !== "undefined" && navigator.geolocation) {
+    if (!locationResolved && typeof window !== "undefined") {
+      const applyMatch = (res: any, lat: number, lng: number, labelFallback?: string) => {
+        if (!res?.success || !res?.nearestKitchen) return;
+        const nk = res.nearestKitchen;
+        const targetCode = nk.code || nk.id;
+        const prevBranch = useStore.getState().branchId;
+        resolveLocation(targetCode);
+        setUserLocation({
+          lat,
+          lng,
+          distanceKm: nk.distanceKm,
+          etaMin: nk.etaMin,
+          kitchenName: nk.name,
+          kitchenId: nk.id,
+          branchCode: nk.code,
+          isOutsideDeliveryArea: Boolean(res.isOutsideDeliveryArea),
+          label: labelFallback || nk.area || "Pune",
+        });
+        if (prevBranch !== targetCode) {
+          router.refresh();
+        }
+      };
+
       requestGPSLocation()
         .then(async (coords) => {
           const res = await findNearestKitchenAndAssign(coords.latitude, coords.longitude);
-          if (res.success && res.nearestKitchen) {
-            setBranch(res.nearestKitchen.id);
-            resolveLocation(res.nearestKitchen.id);
-            setUserLocation({
-              lat: coords.latitude,
-              lng: coords.longitude,
-              distanceKm: res.nearestKitchen.distanceKm,
-              etaMin: res.nearestKitchen.etaMin,
-              kitchenName: res.nearestKitchen.name,
-              label: `Near ${res.nearestKitchen.area}`,
-            });
-          }
+          applyMatch(res, coords.latitude, coords.longitude, res?.nearestKitchen?.area);
         })
-        .catch(() => {
-          // If GPS denied, default auto-assign to nearest Pimple Saudagar branch
-          findNearestKitchenAndAssign(18.5989, 73.7978).then((res) => {
-            if (res.success && res.nearestKitchen) {
-              setBranch(res.nearestKitchen.id);
-              resolveLocation(res.nearestKitchen.id);
-              setUserLocation({
-                lat: 18.5989,
-                lng: 73.7978,
-                distanceKm: res.nearestKitchen.distanceKm,
-                etaMin: res.nearestKitchen.etaMin,
-                kitchenName: res.nearestKitchen.name,
-                label: `Near ${res.nearestKitchen.area}`,
-              });
+        .catch(async () => {
+          // If GPS denied, try matching user's saved profile address before defaulting to Pimple Saudagar
+          const savedAddr = useStore.getState().profile?.address;
+          if (savedAddr && savedAddr.trim()) {
+            const addrRes: any = await matchAddressToKitchen(savedAddr);
+            if (addrRes?.success && addrRes?.nearestKitchen) {
+              applyMatch(
+                addrRes,
+                addrRes.resolvedLat || addrRes.nearestKitchen.latitude,
+                addrRes.resolvedLng || addrRes.nearestKitchen.longitude,
+                addrRes.resolvedLabel || savedAddr
+              );
+              return;
             }
-          });
+          }
+          const fallbackRes = await findNearestKitchenAndAssign(18.5989, 73.7978);
+          applyMatch(fallbackRes, 18.5989, 73.7978, fallbackRes?.nearestKitchen?.area);
         });
     }
-  }, [locationResolved, setBranch, resolveLocation, setUserLocation]);
+  }, [locationResolved, resolveLocation, setUserLocation, router]);
+
+  // Ensure cached browser branchId/kitchenName is still open; auto-switch if temporarily closed
+  useEffect(() => {
+    if (!locationResolved || typeof window === "undefined") return;
+    let active = true;
+    getAssignedKitchenDetails(branchId).then((details: any) => {
+      if (!active || !details?.code) return;
+      const curLoc = useStore.getState().userLocation;
+      if (details.code !== branchId || (curLoc?.kitchenName && curLoc.kitchenName !== details.name)) {
+        resolveLocation(details.code);
+        if (curLoc) {
+          setUserLocation({
+            ...curLoc,
+            kitchenName: details.name,
+            kitchenId: details._id,
+            branchCode: details.code,
+          });
+        }
+        router.refresh();
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [locationResolved, branchId, resolveLocation, setUserLocation, router]);
 
   const cartCount = useMemo(() => cart.reduce((n, c) => n + c.qty, 0), [cart]);
 
   const cartTotal = useMemo(() => {
+    if (cartCount === 0) return 0;
     if (cartTotals?.grandTotal) return cartTotals.grandTotal;
     return cart.reduce((total, c) => {
       const dish =
@@ -87,7 +130,7 @@ export function Header() {
         findDish(c.dishId);
       return total + (dish?.price || 0) * c.qty;
     }, 0);
-  }, [cart, kitchenMenu, branch.menu, cartTotals]);
+  }, [cart, cartCount, kitchenMenu, branch.menu, cartTotals]);
 
   const userInitials = useMemo(() => {
     if (!profile?.name) return "";
@@ -147,12 +190,17 @@ export function Header() {
             {/* Navigation Links */}
             <nav className="flex items-center gap-1 bg-white/70 p-1 rounded-2xl border border-[#e6e2d8]">
               {navLinks.map((link) => {
-                const active = path === link.href;
+                const currentPath = pendingPath ?? path;
+                const active = currentPath === link.href;
                 return (
                   <Link
                     key={link.href}
                     href={link.href}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+                    prefetch={true}
+                    onClick={() => {
+                      if (link.href !== path) setPendingPath(link.href);
+                    }}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-150 ${
                       active
                         ? "bg-[#064e3b] text-[#d4af37] shadow-xs"
                         : "text-[#52635c] hover:text-[#0d261e] hover:bg-gray-50"
@@ -214,11 +262,15 @@ export function Header() {
               className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 h-10 rounded-xl bg-[#064e3b] text-[#d4af37] hover:bg-[#0a5c46] transition text-xs font-bold shadow-xs border border-[#d4af37]/30"
             >
               <ShoppingBag className="size-4" />
-              <span className="text-white font-extrabold">₹{cartTotal.toFixed(2)}</span>
-              {cartCount > 0 && (
-                <span className="size-4.5 rounded-full bg-[#d4af37] text-[#064e3b] text-[10px] font-black grid place-items-center">
-                  {cartCount}
-                </span>
+              {cartCount > 0 ? (
+                <>
+                  <span className="text-white font-extrabold">₹{cartTotal.toFixed(2)}</span>
+                  <span className="size-4.5 rounded-full bg-[#d4af37] text-[#064e3b] text-[10px] font-black grid place-items-center">
+                    {cartCount}
+                  </span>
+                </>
+              ) : (
+                <span className="text-white font-bold">Cart</span>
               )}
             </Link>
 

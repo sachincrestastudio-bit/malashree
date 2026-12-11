@@ -4,6 +4,7 @@ import { connectToDatabase } from "@/database/mongoose";
 import { HomepageContent } from "@/models/HomepageContent";
 import { getCurrentUser } from "@/actions/user";
 import { revalidatePath } from "next/cache";
+import { getCached, invalidateCache } from "@/lib/serverCache";
 
 const DEFAULT_PROMO_CARDS = [
   {
@@ -128,35 +129,37 @@ const DEFAULT_FOOD_CATEGORIES = [
  */
 export async function getHomepageContent() {
   try {
-    await connectToDatabase();
-    let content = await HomepageContent.findOne().lean();
+    return await getCached("homepage:content", 60_000, async () => {
+      await connectToDatabase();
+      let content = await HomepageContent.findOne().lean();
 
-    if (!content) {
-      const created = await HomepageContent.create({
-        announcementBanner: {
-          text: "🔥 Flat 60% OFF on your first 3 orders · Code: ROYAL60",
-          link: "/menu",
-          isActive: true,
-        },
-        promoCards: DEFAULT_PROMO_CARDS,
-        foodCategories: DEFAULT_FOOD_CATEGORIES,
-        safetyHighlight: {
-          headline: "1,40,000 +",
-          subtitle: "valets vaccinated!",
-          modalTitle: "MAX Safety & Vaccination",
-          modalDescription: "1,40,000+ Delivery Partners Vaccinated Across India!",
-          points: [
-            "Daily temperature checks and sanitized kitchen gear.",
-            "Tamper-evident food packaging seals on every order.",
-            "100% contactless doorstep delivery option available.",
-          ],
-          isActive: true,
-        },
-      });
-      content = created.toObject();
-    }
+      if (!content) {
+        const created = await HomepageContent.create({
+          announcementBanner: {
+            text: "🔥 Flat 60% OFF on your first 3 orders · Code: ROYAL60",
+            link: "/menu",
+            isActive: true,
+          },
+          promoCards: DEFAULT_PROMO_CARDS,
+          foodCategories: DEFAULT_FOOD_CATEGORIES,
+          safetyHighlight: {
+            headline: "1,40,000 +",
+            subtitle: "valets vaccinated!",
+            modalTitle: "MAX Safety & Vaccination",
+            modalDescription: "1,40,000+ Delivery Partners Vaccinated Across India!",
+            points: [
+              "Daily temperature checks and sanitized kitchen gear.",
+              "Tamper-evident food packaging seals on every order.",
+              "100% contactless doorstep delivery option available.",
+            ],
+            isActive: true,
+          },
+        });
+        content = created.toObject();
+      }
 
-    return JSON.parse(JSON.stringify(content));
+      return JSON.parse(JSON.stringify(content));
+    });
   } catch (error) {
     console.error("getHomepageContent error:", error);
     return {
@@ -202,6 +205,7 @@ export async function updateHomepagePromoCards(promoCards: any[]) {
     doc.promoCards = promoCards;
     await doc.save();
 
+    invalidateCache("homepage:");
     revalidatePath("/");
     revalidatePath("/admin/homepage");
     return { success: true };
@@ -230,6 +234,7 @@ export async function updateHomepageCategories(foodCategories: any[]) {
     doc.foodCategories = foodCategories;
     await doc.save();
 
+    invalidateCache("homepage:");
     revalidatePath("/");
     revalidatePath("/admin/homepage");
     return { success: true };
@@ -266,6 +271,7 @@ export async function updateHomepageAnnouncementAndSafety({
 
     await doc.save();
 
+    invalidateCache("homepage:");
     revalidatePath("/");
     revalidatePath("/admin/homepage");
     return { success: true };

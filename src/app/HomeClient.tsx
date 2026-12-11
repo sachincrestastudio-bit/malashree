@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   MapPin,
   Search,
@@ -38,20 +39,26 @@ export default function HomeClient({
   const setQty = useStore((s) => s.setQty);
   const userLocation = useStore((s) => s.userLocation);
 
+  const router = useRouter();
   const [dbDishes, setDbDishes] = useState<MenuItemData[]>(initialDishes);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<string | null>(null);
+  const [showAllDishes, setShowAllDishes] = useState(false);
   const [homepageContent] = useState<any>(initialHomepageContent);
+  const initialBranchRef = useRef(branchId);
 
-  // Re-fetch dishes when search or branch changes
+  // Only re-fetch from server when user switches branch (avoids redundant 229-item DB fetch on every mount)
   useEffect(() => {
+    if (initialDishes.length > 0 && branchId === initialBranchRef.current) {
+      return;
+    }
+    initialBranchRef.current = branchId;
+
     let mounted = true;
     const loadRealMenu = async () => {
       try {
-        const data = searchQuery.trim()
-          ? await searchKitchenMenu(searchQuery, branchId)
-          : await getKitchenMenu(branchId);
+        const data = await getKitchenMenu(branchId);
         if (mounted && data && data.length > 0) {
           setDbDishes(data);
         }
@@ -60,12 +67,11 @@ export default function HomeClient({
       }
     };
 
-    const timer = setTimeout(loadRealMenu, searchQuery.trim() ? 250 : 0);
+    loadRealMenu();
     return () => {
       mounted = false;
-      clearTimeout(timer);
     };
-  }, [searchQuery, branchId]);
+  }, [branchId, initialDishes.length]);
 
   // Dynamic food categories derived from actual DB items
   const dynamicCategories = useMemo(() => {
@@ -144,7 +150,7 @@ export default function HomeClient({
     <div className="min-h-screen bg-[#fbf9f4] text-[#0d261e] font-sans antialiased pb-28">
       <Header />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-4 space-y-6">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-4 space-y-6 animate-page-enter">
         {/* Top Search Bar (Mobile Only) */}
         <div className="md:hidden">
           <div className="relative">
@@ -229,7 +235,7 @@ export default function HomeClient({
               key={card.id || idx}
               onClick={() => {
                 if (card.targetType === "category") handleCategoryClick(card.targetValue);
-                else if (card.targetType === "link") window.location.href = card.targetValue || "/menu";
+                else if (card.targetType === "link") router.push(card.targetValue || "/menu");
               }}
               className="relative overflow-hidden rounded-2xl bg-white p-3.5 shadow-2xs border border-[#e6e2d8] flex flex-col justify-between cursor-pointer hover:border-[#d4af37] transition group min-h-[135px]"
             >
@@ -408,14 +414,14 @@ export default function HomeClient({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
-            {filteredDishes.map((dish) => {
+            {(showAllDishes || searchQuery.trim() || selectedCategory || activeFilter ? filteredDishes : filteredDishes.slice(0, 24)).map((dish) => {
               const inCart = cart.find((c) => c.dishId === dish.id);
               const qty = inCart?.qty || 0;
 
               return (
                 <div
                   key={dish.id}
-                  className="bg-white rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 border border-[#e6e2d8] shadow-2xs flex flex-col justify-between hover:border-[#d4af37] transition group hover:shadow-sm"
+                  className="dish-card-opt bg-white rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 border border-[#e6e2d8] shadow-2xs flex flex-col justify-between hover:border-[#d4af37] transition group hover:shadow-sm"
                 >
                   {/* Photo Container */}
                   <div className="relative w-full aspect-4/3 rounded-xl sm:rounded-2xl overflow-hidden bg-gray-100 mb-2 sm:mb-3">
@@ -424,6 +430,7 @@ export default function HomeClient({
                       alt={dish.name}
                       className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                       loading="lazy"
+                      decoding="async"
                     />
 
                     {/* Pure Veg Badge Overlay */}
@@ -504,6 +511,24 @@ export default function HomeClient({
               );
             })}
           </div>
+
+          {!showAllDishes && !searchQuery.trim() && !selectedCategory && !activeFilter && filteredDishes.length > 24 && (
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-4">
+              <button
+                onClick={() => setShowAllDishes(true)}
+                className="px-6 py-3 rounded-2xl bg-white border border-[#064e3b] text-[#064e3b] font-black text-xs uppercase tracking-wider hover:bg-[#064e3b] hover:text-[#d4af37] transition shadow-2xs cursor-pointer"
+              >
+                Show All {filteredDishes.length} Dishes
+              </button>
+              <Link
+                href="/menu"
+                className="px-6 py-3 rounded-2xl bg-[#064e3b] text-[#d4af37] font-black text-xs uppercase tracking-wider hover:bg-[#0a5c46] transition shadow-xs border border-[#d4af37]/30 flex items-center gap-1.5"
+              >
+                <span>Browse Full Menu</span>
+                <ArrowRight className="size-3.5" />
+              </Link>
+            </div>
+          )}
         </section>
       </main>
 
