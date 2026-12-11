@@ -8,7 +8,6 @@ import { MenuItem } from "../models/MenuItem";
 import { SystemSetting } from "../models/SystemSetting";
 import { User } from "../models/User";
 import { Order } from "../models/Order";
-import { PickupOtpService } from "./delivery/PickupOtpService";
 import { PidgeService } from "./delivery/PidgeService";
 import { PaymentService } from "./finance/PaymentService";
 import { geocodePuneAddress } from "../lib/geocoding";
@@ -26,8 +25,8 @@ export class CheckoutService {
   /**
    * Orchestrates the entire checkout flow:
    * 1. Validates kitchen, cart, prices, and full delivery address + coordinates.
-   * 2. Generates Pickup OTP and saves the Order.
-   * 3. Dispatches the order to Pidge (with pickup address, drop address, coords, items, OTP) if enabled.
+   * 2. Saves the Order.
+   * 3. Dispatches the order to Pidge with pickup/drop addresses, coordinates, and items if enabled.
    */
   static async processCheckout(
     userId: string,
@@ -126,8 +125,6 @@ export class CheckoutService {
     });
 
     const orderNumber = OrderNumberService.generate();
-    const pickupOtp = PickupOtpService.generateCode();
-
     const orderPayload = {
       orderNumber,
       customer: userId,
@@ -145,10 +142,6 @@ export class CheckoutService {
       paymentMethod,
       paymentStatus: paymentMethod === "cod" ? "pending" : "completed",
       orderStatus: "placed",
-      pickupOtp,
-      pickupOtpGeneratedAt: new Date(),
-      pickupOtpVerified: false,
-      pickupOtpAttempts: 0,
       estimatedDeliveryTime: new Date(Date.now() + 30 * 60000),
       timeline: [{ status: "placed", time: new Date() }],
     };

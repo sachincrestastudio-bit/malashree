@@ -136,3 +136,44 @@ export async function geocodePuneAddress(query: string): Promise<{
 
   return null;
 }
+
+/**
+ * Reverse-geocodes exact GPS coordinates to a concise display label (neighbourhood/road)
+ * without altering the coordinates themselves.
+ */
+export async function reverseGeocodeCoords(lat: number, lng: number): Promise<string | null> {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2500);
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+      lat
+    )}&lon=${encodeURIComponent(lng)}&zoom=18`;
+
+    const res = await fetch(url, {
+      headers: { "User-Agent": "MalashreePureVegStorefront/1.0" },
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+
+    if (res.ok) {
+      const data = await res.json();
+      const addr = data?.address || {};
+      const parts = [
+        addr.road || addr.neighbourhood || addr.residential,
+        addr.suburb || addr.city_district || addr.town || addr.village,
+      ].filter(Boolean);
+      if (parts.length > 0) {
+        return parts.join(", ");
+      }
+      if (data?.display_name) {
+        return String(data.display_name).split(",").slice(0, 2).join(",").trim();
+      }
+    }
+  } catch {
+    // Ignore reverse geocoding failures so GPS lock stays non-blocking
+  }
+
+  return null;
+}

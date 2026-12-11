@@ -123,7 +123,7 @@ export default function ProfilePage() {
                   <Phone className="size-3 text-[#d4af37] shrink-0" />
                   <span className="truncate">{profile?.phone ? `+91 ${profile.phone}` : "+91 98765 43210"}</span>
                 </p>
-                {profile?.email && (
+                {profile?.email && !profile.email.endsWith("@customer.malashree.in") && (
                   <p className="text-xs text-[#52635c] flex items-center gap-1 mt-0.5 truncate">
                     <Mail className="size-3 text-[#d4af37] shrink-0" />
                     <span className="truncate">{profile.email}</span>

@@ -38,12 +38,6 @@ export default async function AdminOrdersPage() {
         ? `https://tracking.pidge.in/?t=${encodeURIComponent(o.pidgeTrackCode)}`
         : undefined,
     pidgeStatus: o.pidgeStatus || undefined,
-    pickupOtp: o.pickupOtp || undefined,
-    pickupOtpVerified: Boolean(o.pickupOtpVerified),
-    pickupOtpVerifiedAt: o.pickupOtpVerifiedAt
-      ? new Date(o.pickupOtpVerifiedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })
-      : undefined,
-    collectedByDriverName: o.collectedByDriverName || undefined,
     driverId: o.driverId?._id ? o.driverId._id.toString() : undefined,
     driverName: o.driverId?.name || undefined,
   }));

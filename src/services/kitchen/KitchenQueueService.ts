@@ -37,13 +37,14 @@ export class KitchenQueueService {
 
     return JSON.parse(JSON.stringify(orders)).map((t: any) => {
       const sanitized = { ...t };
-      const hasPickupOtp = Boolean(t.pickupOtp);
       delete sanitized.pickupOtp;
+      delete sanitized.pickupOtpGeneratedAt;
+      delete sanitized.pickupOtpVerified;
+      delete sanitized.pickupOtpVerifiedAt;
+      delete sanitized.pickupOtpVerifiedBy;
+      delete sanitized.pickupOtpAttempts;
       return {
         ...sanitized,
-        hasPickupOtp,
-        pickupOtpVerified: Boolean(t.pickupOtpVerified),
-        pickupOtpAttempts: t.pickupOtpAttempts || 0,
         assignedDriverName: t.driverId?.name || t.pidgeRiderName || null,
         assignedDriverPhone: t.driverId?.phone || t.pidgeRiderPhone || null,
         items: (t.items || []).map((i: any) => ({

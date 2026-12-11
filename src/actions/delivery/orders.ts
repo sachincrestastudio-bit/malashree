@@ -23,10 +23,8 @@ export async function updateOrderStatus(orderId: string, newStatus: string) {
 
     if (!order) return { error: "Order not found" };
 
-    if (newStatus === "out_for_delivery" && !order.pickupOtpVerified) {
-      return {
-        error: "Pickup OTP must be verified at the kitchen counter before starting delivery.",
-      };
+    if (newStatus === "out_for_delivery" && order.orderStatus !== "ready") {
+      return { error: "Only ready orders can be marked as picked up." };
     }
 
     order.orderStatus = newStatus;
@@ -113,7 +111,6 @@ export async function getOrderTrackingData(orderId: string, forceSync = false) {
       isDev: (process.env.PIDGE_API_URL || "").includes(".dev."),
     });
 
-    // Never expose the secret pickupOtp in customer-facing tracking payload
     const sanitizedOrder: any = {
       ...order,
       ...(pidgeLive
@@ -130,7 +127,11 @@ export async function getOrderTrackingData(orderId: string, forceSync = false) {
           }),
     };
     delete sanitizedOrder.pickupOtp;
-
+    delete sanitizedOrder.pickupOtpGeneratedAt;
+    delete sanitizedOrder.pickupOtpVerified;
+    delete sanitizedOrder.pickupOtpVerifiedAt;
+    delete sanitizedOrder.pickupOtpVerifiedBy;
+    delete sanitizedOrder.pickupOtpAttempts;
     // Ensure customer dropoff coordinates are available for the tracking map
     if (
       sanitizedOrder.deliveryAddress &&

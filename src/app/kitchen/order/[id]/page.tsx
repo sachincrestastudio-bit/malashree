@@ -50,16 +50,6 @@ export default async function KitchenOrderDetailsPage({
           quantity: item.quantity || 1,
           specialInstructions: item.specialInstructions || "",
         })),
-        hasPickupOtp: Boolean(order.pickupOtp),
-        pickupOtpVerified: Boolean(order.pickupOtpVerified),
-        pickupOtpVerifiedAt: order.pickupOtpVerifiedAt
-          ? new Date(order.pickupOtpVerifiedAt).toISOString()
-          : null,
-        pickupOtpAttempts: order.pickupOtpAttempts || 0,
-        collectedByDriverName: order.collectedByDriverName || null,
-        collectedByDriverPhone: order.collectedByDriverPhone || null,
-        assignedDriverName: order.driverId?.name || order.pidgeRiderName || null,
-        assignedDriverPhone: order.driverId?.phone || order.pidgeRiderPhone || null,
       }}
     />
   );

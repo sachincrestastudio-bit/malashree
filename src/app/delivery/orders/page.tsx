@@ -1,6 +1,6 @@
 import { requireDriverAccess } from "@/actions/delivery/auth";
 import { AssignmentService } from "@/services/delivery/AssignmentService";
-import { MapPin, Navigation, Phone, CheckCircle, Store, Package, KeyRound } from "lucide-react";
+import { MapPin, Navigation, Phone, CheckCircle, Store, Package } from "lucide-react";
 import Link from "next/link";
 
 export default async function DeliveryOrdersPage() {
@@ -99,23 +99,6 @@ export default async function DeliveryOrdersPage() {
                 </div>
               </div>
 
-              {/* Driver Pickup OTP Badge */}
-              {order.orderStatus === "ready" && order.pickupOtp && (
-                <div className="bg-blue-950/50 border border-blue-800/70 rounded-xl p-3 flex items-center justify-between">
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-blue-300 flex items-center gap-1.5">
-                      <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                      Kitchen Pickup OTP
-                    </p>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      Show to kitchen staff to collect order
-                    </p>
-                  </div>
-                  <div className="px-3 py-1.5 rounded-lg bg-slate-950 border border-blue-700/60 font-mono text-lg font-black tracking-[0.25em] text-amber-300">
-                    {order.pickupOtp}
-                  </div>
-                </div>
-              )}
             </div>
 
             {/* Action Area */}

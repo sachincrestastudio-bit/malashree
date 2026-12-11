@@ -111,9 +111,6 @@ export class KitchenDashboardService {
         customerName: t.customer?.name || "Customer",
         customerPhone: t.customer?.phone || "",
         grandTotal: t.grandTotal,
-        hasPickupOtp: Boolean(t.pickupOtp),
-        pickupOtpVerified: Boolean(t.pickupOtpVerified),
-        pickupOtpAttempts: t.pickupOtpAttempts || 0,
         assignedDriverName: t.driverId?.name || t.pidgeRiderName || null,
         assignedDriverPhone: t.driverId?.phone || t.pidgeRiderPhone || null,
         items: (t.items || []).map((i: any) => ({

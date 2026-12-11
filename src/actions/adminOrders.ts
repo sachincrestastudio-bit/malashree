@@ -5,7 +5,6 @@ import { Order } from "@/models/Order";
 import { User } from "@/models/User";
 import { DriverProfile } from "@/models/DriverProfile";
 import { getCurrentUser } from "./user";
-import { PickupOtpService } from "@/services/delivery/PickupOtpService";
 import { hashPassword } from "@/utils/password";
 import { revalidatePath } from "next/cache";
 
@@ -29,29 +28,6 @@ function revalidateAllOrderViews(orderId: string, orderNumber?: string) {
   } catch {}
 }
 
-export async function generateOrRegenerateOrderOtpAction(orderId: string) {
-  try {
-    const admin = await requireAdmin();
-    await connectToDatabase();
-
-    const order = await Order.findById(orderId);
-    if (!order) return { error: "Order not found." };
-
-    if (!order.pickupOtp) {
-      const res = await PickupOtpService.ensurePickupOtp(orderId);
-      revalidateAllOrderViews(res.orderId, res.orderNumber);
-      return { success: true, pickupOtp: res.pickupOtp };
-    }
-
-    const res = await PickupOtpService.regeneratePickupOtp(orderId, admin.id, "admin");
-    revalidateAllOrderViews(res.orderId, res.orderNumber);
-    return { success: true, pickupOtp: res.pickupOtp };
-  } catch (err: any) {
-    console.error("generateOrRegenerateOrderOtpAction Error:", err);
-    return { error: err.message || "Failed to generate Pickup OTP." };
-  }
-}
-
 export async function assignDriverToOrderAction(orderId: string, driverUserId: string) {
   try {
     const admin = await requireAdmin();
@@ -71,14 +47,6 @@ export async function assignDriverToOrderAction(orderId: string, driverUserId: s
 
     order.driverId = driver._id;
 
-    // Ensure pickup OTP exists once a driver is assigned
-    if (!order.pickupOtp && order.orderStatus !== "delivered" && order.orderStatus !== "cancelled") {
-      order.pickupOtp = PickupOtpService.generateCode();
-      order.pickupOtpGeneratedAt = new Date();
-      order.pickupOtpVerified = false;
-      order.pickupOtpAttempts = 0;
-    }
-
     if (!order.timeline) order.timeline = [];
     order.timeline.push({
       status: order.orderStatus,
@@ -94,7 +62,6 @@ export async function assignDriverToOrderAction(orderId: string, driverUserId: s
     return {
       success: true,
       driverName: driver.name,
-      pickupOtp: order.pickupOtp,
     };
   } catch (err: any) {
     console.error("assignDriverToOrderAction Error:", err);

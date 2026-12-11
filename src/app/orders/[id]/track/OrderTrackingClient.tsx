@@ -13,7 +13,6 @@ import {
   Bike,
   RefreshCw,
   ExternalLink,
-  ShieldCheck,
   Compass,
   XCircle,
   AlertTriangle,
@@ -499,11 +498,6 @@ export default function OrderTrackingClient({ initialData, orderId }: OrderTrack
                   {order.pidgeStatus && (
                     <span className="px-2 py-0.5 rounded-md bg-[#fbf9f4] text-[#0d261e] border border-[#e6e2d8] text-[10px] font-mono font-bold">
                       {order.pidgeStatus}
-                    </span>
-                  )}
-                  {order.pickupOtpVerified && (
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-[#064e3b] border border-emerald-300 text-[10px] font-bold inline-flex items-center gap-1">
-                      <ShieldCheck className="size-3" /> OTP Verified Pickup
                     </span>
                   )}
                 </div>

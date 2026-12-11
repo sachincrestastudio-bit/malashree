@@ -9,19 +9,12 @@ import {
   ExternalLink,
   Loader2,
   Compass,
-  KeyRound,
-  Eye,
-  EyeOff,
-  Copy,
-  Check,
   RefreshCw,
-  ShieldCheck,
   UserPlus,
   X,
 } from "lucide-react";
 import { dispatchOrderToPidgeAction, syncPidgeOrderAction } from "@/actions/delivery/pidge";
 import {
-  generateOrRegenerateOrderOtpAction,
   assignDriverToOrderAction,
   createDriverAccountAction,
 } from "@/actions/adminOrders";
@@ -37,10 +30,6 @@ interface OrderItem {
   pidgeOrderId?: string;
   pidgeTrackingUrl?: string;
   pidgeStatus?: string;
-  pickupOtp?: string;
-  pickupOtpVerified?: boolean;
-  pickupOtpVerifiedAt?: string;
-  collectedByDriverName?: string;
   driverId?: string;
   driverName?: string;
 }
@@ -64,10 +53,7 @@ export default function AdminOrdersClient({
   const [dispatchingId, setDispatchingId] = useState<string | null>(null);
   const [syncingPidgeId, setSyncingPidgeId] = useState<string | null>(null);
   const [mapModalOrder, setMapModalOrder] = useState<OrderItem | null>(null);
-  const [otpLoadingId, setOtpLoadingId] = useState<string | null>(null);
   const [assigningId, setAssigningId] = useState<string | null>(null);
-  const [revealedOtps, setRevealedOtps] = useState<Record<string, boolean>>({});
-  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Quick Add Driver Modal
   const [showAddDriver, setShowAddDriver] = useState(false);
@@ -101,18 +87,6 @@ export default function AdminOrdersClient({
     } else {
       router.refresh();
     }
-  };
-
-  const handleGenerateOtp = async (id: string) => {
-    setOtpLoadingId(id);
-    const res = await generateOrRegenerateOrderOtpAction(id);
-    setOtpLoadingId(null);
-    if (res.error) {
-      alert(res.error);
-      return;
-    }
-    setRevealedOtps((prev) => ({ ...prev, [id]: true }));
-    router.refresh();
   };
 
   const handleAssignDriver = async (orderId: string, driverId: string) => {
@@ -154,13 +128,13 @@ export default function AdminOrdersClient({
         <div>
           <div className="flex items-center gap-3 text-[10px] font-mono tracking-[0.28em] uppercase text-lime-deep mb-2">
             <span className="h-px w-8 bg-lime" />
-            Chapter · System Orders, OTP Handover & Pidge Logistics
+            Chapter · System Orders & Pidge Logistics
           </div>
           <h2 className="font-display text-4xl text-ink leading-[0.95]">
             Order <span className="italic text-emerald">Dispatch</span>
           </h2>
           <p className="text-sm text-olive-dark mt-2 italic font-light">
-            Manage customer orders, assign drivers, monitor Pickup OTP verification, and dispatch to Pidge.
+            Manage customer orders, assign drivers, and dispatch to Pidge.
           </p>
         </div>
 
@@ -186,7 +160,6 @@ export default function AdminOrdersClient({
                   "Kitchen",
                   "Total",
                   "Status",
-                  "Driver Pickup OTP",
                   "Assigned Driver / Pidge",
                   "Action",
                 ].map((h) => (
@@ -202,14 +175,13 @@ export default function AdminOrdersClient({
             <tbody className="divide-y divide-ink/5">
               {orders.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-6 py-14 text-center">
+                  <td colSpan={7} className="px-6 py-14 text-center">
                     <ShoppingBag className="h-10 w-10 text-olive/20 mx-auto mb-3" />
                     <p className="font-display italic text-xl text-ink">No orders found.</p>
                   </td>
                 </tr>
               ) : (
                 orders.map((order) => {
-                  const isRevealed = Boolean(revealedOtps[order.id]);
                   const isActiveOrder =
                     order.orderStatus !== "delivered" && order.orderStatus !== "cancelled";
 
@@ -229,87 +201,6 @@ export default function AdminOrdersClient({
                         <span className="px-2.5 py-1 text-[9px] font-mono tracking-[0.2em] uppercase border border-ink/20 text-ink bg-ink/5 whitespace-nowrap">
                           {order.orderStatus.replace(/_/g, " ")}
                         </span>
-                      </td>
-
-                      {/* Driver Pickup OTP */}
-                      <td className="px-5 py-4">
-                        {order.pickupOtpVerified ? (
-                          <div className="inline-flex flex-col gap-0.5">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-emerald-50 text-[#064e3b] border border-emerald-200 w-fit">
-                              <ShieldCheck className="size-3" />
-                              OTP Verified{order.pickupOtpVerifiedAt ? ` · ${order.pickupOtpVerifiedAt}` : ""}
-                            </span>
-                            {order.collectedByDriverName && (
-                              <span className="text-[10px] text-olive-dark font-medium pl-1">
-                                Rider: {order.collectedByDriverName}
-                              </span>
-                            )}
-                          </div>
-                        ) : order.pickupOtp ? (
-                          <div className="flex items-center gap-1.5">
-                            <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 font-mono text-xs font-black tracking-widest text-amber-900">
-                              {isRevealed ? order.pickupOtp : "••••"}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setRevealedOtps((prev) => ({
-                                  ...prev,
-                                  [order.id]: !prev[order.id],
-                                }))
-                              }
-                              className="p-1 text-olive hover:text-ink cursor-pointer"
-                              title={isRevealed ? "Hide OTP" : "Reveal OTP"}
-                            >
-                              {isRevealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard?.writeText(order.pickupOtp!);
-                                setCopiedId(order.id);
-                                setTimeout(() => setCopiedId(null), 1500);
-                              }}
-                              className="p-1 text-olive hover:text-ink cursor-pointer"
-                              title="Copy Pickup OTP"
-                            >
-                              {copiedId === order.id ? (
-                                <Check className="size-3.5 text-emerald-600" />
-                              ) : (
-                                <Copy className="size-3.5" />
-                              )}
-                            </button>
-                            {isActiveOrder && (
-                              <button
-                                type="button"
-                                disabled={otpLoadingId === order.id}
-                                onClick={() => handleGenerateOtp(order.id)}
-                                className="p-1 text-olive hover:text-ink cursor-pointer disabled:opacity-50"
-                                title="Regenerate OTP"
-                              >
-                                <RefreshCw
-                                  className={`size-3.5 ${otpLoadingId === order.id ? "animate-spin" : ""}`}
-                                />
-                              </button>
-                            )}
-                          </div>
-                        ) : isActiveOrder ? (
-                          <button
-                            type="button"
-                            disabled={otpLoadingId === order.id}
-                            onClick={() => handleGenerateOtp(order.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-ink/20 text-[10px] font-mono font-bold text-ink hover:bg-cream cursor-pointer disabled:opacity-50"
-                          >
-                            {otpLoadingId === order.id ? (
-                              <Loader2 className="size-3 animate-spin" />
-                            ) : (
-                              <KeyRound className="size-3" />
-                            )}
-                            Generate OTP
-                          </button>
-                        ) : (
-                          <span className="text-[10px] font-mono text-olive/50">—</span>
-                        )}
                       </td>
 
                       {/* Assigned Driver / Pidge */}

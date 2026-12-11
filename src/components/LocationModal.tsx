@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { requestGPSLocation } from "@/services/client/LocationService";
-import { findNearestKitchenAndAssign } from "@/actions/kitchen";
+import { findNearestKitchenAndAssign, resolveAreaLabelFromGps } from "@/actions/kitchen";
 
 interface LocationModalProps {
   isOpen?: boolean;
@@ -79,14 +79,15 @@ export function LocationModal({ isOpen: externalIsOpen, onClose: externalOnClose
 
       if (res.success && res.nearestKitchen) {
         const nk = res.nearestKitchen;
-        const label = nk.area || "Current GPS Location";
-        applyResolvedBranch(res, coords.latitude, coords.longitude, label);
+        const areaName = (await resolveAreaLabelFromGps(coords.latitude, coords.longitude)) || nk.area || "Current GPS Location";
+        applyResolvedBranch(res, coords.latitude, coords.longitude, areaName);
 
+        const accNote = coords.accuracy ? ` · ±${coords.accuracy}m` : "";
         setStatusMsg({
           type: "success",
           text: res.isOutsideDeliveryArea
-            ? `Closest branch: ${nk.name} (${nk.distanceKm} km away — outside ${nk.deliveryRadiusKm} km radius)`
-            : `Matched nearest branch: ${nk.name} (${nk.distanceKm} km away · ~${nk.etaMin} mins)`,
+            ? `Closest branch: ${nk.name} (${nk.distanceKm} km away${accNote} — outside ${nk.deliveryRadiusKm} km radius)`
+            : `Matched nearest branch: ${nk.name} (${nk.distanceKm} km away · ~${nk.etaMin} mins${accNote})`,
         });
 
         setTimeout(() => {

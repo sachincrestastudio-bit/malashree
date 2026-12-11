@@ -5,7 +5,6 @@ import { ETAService } from "./ETAService";
 import { TimelineService } from "./TimelineService";
 import { EventBusService } from "./realtime/EventBusService";
 import { InventoryService } from "./inventory/InventoryService";
-import { PickupOtpService } from "./delivery/PickupOtpService";
 
 export class OrderLifecycleService {
   /**
@@ -56,14 +55,8 @@ export class OrderLifecycleService {
       await InventoryService.releaseStock(order);
     } else if (newStatus === "ready") {
       order.actualReadyTime = new Date();
-      if (!order.pickupOtp) {
-        order.pickupOtp = PickupOtpService.generateCode();
-        order.pickupOtpGeneratedAt = new Date();
-        order.pickupOtpVerified = false;
-        order.pickupOtpAttempts = 0;
-      }
-    } else if (newStatus === "out_for_delivery" && role !== "system" && !order.pickupOtpVerified) {
-      throw new Error("Driver Pickup OTP verification is required before handover.");
+    } else if (newStatus === "out_for_delivery") {
+      order.pickedUpTime = new Date();
     } else if (newStatus === "delivered") {
       order.actualDeliveryTime = new Date();
     }

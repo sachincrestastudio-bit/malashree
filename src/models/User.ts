@@ -25,5 +25,6 @@ const UserSchema = new Schema(
 );
 
 UserSchema.index({ email: 1 });
+UserSchema.index({ phone: 1 });
 
 export const User = models.User || model("User", UserSchema);

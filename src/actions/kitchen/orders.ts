@@ -4,7 +4,6 @@ import { connectToDatabase } from "@/database/mongoose";
 import { Order } from "@/models/Order";
 import { MenuItem } from "@/models/MenuItem";
 import { requireKitchenAccess } from "./auth";
-import { PickupOtpService } from "@/services/delivery/PickupOtpService";
 import { revalidatePath } from "next/cache";
 
 function revalidateOrderPaths(orderId: string, orderNumber?: string) {
@@ -41,10 +40,8 @@ export async function updateKitchenOrderStatus(orderId: string, newStatus: strin
       return { error: "Unauthorized: This order belongs to a different kitchen." };
     }
 
-    if (newStatus === "out_for_delivery" && !order.pickupOtpVerified) {
-      return {
-        error: "Driver Pickup OTP verification is required before handing over the order.",
-      };
+    if (newStatus === "out_for_delivery" && order.orderStatus !== "ready") {
+      return { error: "Only ready orders can be marked as picked up by a rider." };
     }
 
     order.orderStatus = newStatus;
@@ -52,14 +49,8 @@ export async function updateKitchenOrderStatus(orderId: string, newStatus: strin
       order.actualReadyTime = new Date(Date.now() + 15 * 60000);
     } else if (newStatus === "ready") {
       order.actualReadyTime = new Date();
-      if (!order.pickupOtp) {
-        order.pickupOtp = PickupOtpService.generateCode();
-        order.pickupOtpGeneratedAt = new Date();
-        order.pickupOtpVerified = false;
-        order.pickupOtpVerifiedAt = null;
-        order.pickupOtpVerifiedBy = null;
-        order.pickupOtpAttempts = 0;
-      }
+    } else if (newStatus === "out_for_delivery") {
+      order.pickedUpTime = new Date();
     }
 
     if (!order.timeline) {
@@ -72,9 +63,9 @@ export async function updateKitchenOrderStatus(orderId: string, newStatus: strin
       updatedBy: user.id,
       role: "kitchen",
       remarks:
-        newStatus === "ready"
-          ? "Kitchen marked order ready and generated Driver Pickup OTP"
-          : `Kitchen status updated to ${newStatus}`,
+        newStatus === "ready" ? "Kitchen marked order ready" :
+          newStatus === "out_for_delivery" ? "Kitchen marked rider pickup" :
+            `Kitchen status updated to ${newStatus}`,
     });
 
     await order.save();
@@ -85,63 +76,6 @@ export async function updateKitchenOrderStatus(orderId: string, newStatus: strin
   } catch (err: any) {
     console.error("updateKitchenOrderStatus Error:", err);
     return { error: err.message || "Failed to update order status." };
-  }
-}
-
-export async function verifyDriverPickupOtp(
-  orderId: string,
-  otp: string,
-  driverName?: string,
-  driverPhone?: string,
-) {
-  try {
-    const user = await requireKitchenAccess();
-    const res = await PickupOtpService.verifyAndHandover({
-      orderId,
-      otp,
-      verifiedBy: user.id,
-      role: user.role,
-      kitchenScopeId: user.assignedKitchen || undefined,
-      driverName,
-      driverPhone,
-    });
-
-    if (!res.success) {
-      return res;
-    }
-
-    revalidateOrderPaths(res.orderId || orderId, res.orderNumber);
-    return res;
-  } catch (err: any) {
-    console.error("verifyDriverPickupOtp Error:", err);
-    return { success: false, error: err.message || "Failed to verify Driver Pickup OTP." };
-  }
-}
-
-export async function regenerateOrderPickupOtp(orderId: string) {
-  try {
-    const user = await requireKitchenAccess();
-    await connectToDatabase();
-
-    const order = await Order.findById(orderId);
-    if (!order) {
-      return { success: false, error: "Order not found." };
-    }
-
-    if (
-      user.role === "kitchen_manager" &&
-      user.assignedKitchen &&
-      order.kitchen?.toString() !== user.assignedKitchen.toString()
-    ) {
-      return { success: false, error: "Unauthorized: This order belongs to a different kitchen." };
-    }
-
-    const res = await PickupOtpService.regeneratePickupOtp(orderId, user.id, user.role);
-    revalidateOrderPaths(res.orderId, res.orderNumber);
-    return { success: true, message: "A fresh 4-digit Pickup OTP has been sent to the driver & Admin Dispatch." };
-  } catch (err: any) {
-    console.error("regenerateOrderPickupOtp Error:", err);
-    return { success: false, error: err.message || "Failed to regenerate Pickup OTP." };
   }
 }
 

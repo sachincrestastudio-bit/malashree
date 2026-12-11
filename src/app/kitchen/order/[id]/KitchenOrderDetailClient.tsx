@@ -10,11 +10,8 @@ import {
   Flame,
   Loader2,
   Printer,
-  ShieldCheck,
-  KeyRound,
 } from "lucide-react";
 import { updateKitchenOrderStatus } from "@/actions/kitchen/orders";
-import { PickupOtpModal, type PickupOtpOrderContext } from "@/components/kitchen/PickupOtpModal";
 
 interface KitchenOrderDetailClientProps {
   order: {
@@ -30,14 +27,6 @@ interface KitchenOrderDetailClientProps {
       quantity: number;
       specialInstructions?: string;
     }>;
-    hasPickupOtp: boolean;
-    pickupOtpVerified: boolean;
-    pickupOtpVerifiedAt?: string | null;
-    pickupOtpAttempts?: number;
-    collectedByDriverName?: string | null;
-    collectedByDriverPhone?: string | null;
-    assignedDriverName?: string | null;
-    assignedDriverPhone?: string | null;
   };
 }
 
@@ -45,7 +34,6 @@ export function KitchenOrderDetailClient({ order }: KitchenOrderDetailClientProp
   const router = useRouter();
   const [status, setStatus] = useState(order.orderStatus);
   const [updating, setUpdating] = useState(false);
-  const [otpModalOrder, setOtpModalOrder] = useState<PickupOtpOrderContext | null>(null);
 
   const handleStatusChange = async (nextStatus: string) => {
     setUpdating(true);
@@ -60,8 +48,6 @@ export function KitchenOrderDetailClient({ order }: KitchenOrderDetailClientProp
     setStatus(nextStatus);
     router.refresh();
   };
-
-  const itemCount = order.items.reduce((sum, item) => sum + (item.quantity || 1), 0);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -83,18 +69,6 @@ export function KitchenOrderDetailClient({ order }: KitchenOrderDetailClientProp
               <span className="bg-lime/20 text-emerald border border-lime/40 px-3 py-1 rounded-full uppercase">
                 {status.replace(/_/g, " ")}
               </span>
-              {order.pickupOtpVerified ? (
-                <span className="bg-emerald-100 text-[#064e3b] border border-emerald-300 px-3 py-1 rounded-full flex items-center gap-1.5">
-                  <ShieldCheck className="size-3.5" />
-                  Pickup OTP Verified
-                  {order.collectedByDriverName ? ` · ${order.collectedByDriverName}` : ""}
-                </span>
-              ) : status === "ready" ? (
-                <span className="bg-amber-50 text-amber-900 border border-amber-300 px-3 py-1 rounded-full flex items-center gap-1.5">
-                  <KeyRound className="size-3.5" />
-                  Awaiting Driver OTP
-                </span>
-              ) : null}
             </div>
           </div>
           <div className="text-right text-xs font-mono">
@@ -164,21 +138,12 @@ export function KitchenOrderDetailClient({ order }: KitchenOrderDetailClientProp
 
             {status === "ready" && (
               <button
-                onClick={() =>
-                  setOtpModalOrder({
-                    orderId: order.id,
-                    orderNumber: order.orderNumber,
-                    customerName: order.customerName,
-                    itemCount,
-                    assignedDriverName: order.assignedDriverName,
-                    assignedDriverPhone: order.assignedDriverPhone,
-                    pickupOtpAttempts: order.pickupOtpAttempts,
-                  })
-                }
+                onClick={() => handleStatusChange("out_for_delivery")}
+                disabled={updating}
                 className="flex-1 h-12 bg-purple-700 text-white font-mono text-xs font-bold uppercase tracking-widest rounded-xl hover:bg-purple-800 transition flex items-center justify-center gap-2 cursor-pointer shadow-sm"
               >
-                <ShieldCheck className="size-4" />
-                Verify Driver OTP & Hand Over
+                {updating ? <Loader2 className="size-4 animate-spin" /> : <Bike className="size-4" />}
+                Mark Rider Picked Up
               </button>
             )}
 
@@ -193,15 +158,6 @@ export function KitchenOrderDetailClient({ order }: KitchenOrderDetailClientProp
         </div>
       </div>
 
-      <PickupOtpModal
-        order={otpModalOrder}
-        onClose={() => setOtpModalOrder(null)}
-        onVerified={() => {
-          setOtpModalOrder(null);
-          setStatus("out_for_delivery");
-          router.refresh();
-        }}
-      />
     </div>
   );
 }

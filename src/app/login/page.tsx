@@ -15,22 +15,32 @@ export default function LoginPage() {
   const nav = useRouter();
 
   const [step, setStep] = useState(0);
+  const [loginMode, setLoginMode] = useState<"phone" | "email">("phone");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [data, setData] = useState({
+    phone: "",
     email: "",
     password: "",
   });
 
   const steps = [
-    {
-      key: "email" as const,
-      label: "Enter your email address",
-      stepNumber: "01",
-      placeholder: "admin@malashree.in or your email",
-      type: "email",
-    },
+    loginMode === "phone"
+      ? {
+          key: "phone" as const,
+          label: "Enter your mobile number",
+          stepNumber: "01",
+          placeholder: "98765 43210",
+          type: "tel",
+        }
+      : {
+          key: "email" as const,
+          label: "Enter your staff email address",
+          stepNumber: "01",
+          placeholder: "admin@malashree.in",
+          type: "email",
+        },
     {
       key: "password" as const,
       label: "Enter your password",
@@ -43,14 +53,20 @@ export default function LoginPage() {
   const handleNext = () => {
     setError(null);
     if (step === 0) {
-      if (!data.email.trim()) {
+      if (loginMode === "phone") {
+        const digits = data.phone.replace(/\D/g, "").slice(-10);
+        if (digits.length !== 10) {
+          setError("Please enter a valid 10-digit mobile number.");
+          return;
+        }
+      } else if (!data.email.trim()) {
         setError("Please enter your email address.");
         return;
       }
       setStep(1);
     } else if (step === 1) {
-      if (!data.password) {
-        setError("Please enter your password.");
+      if (!data.password || data.password.length < 6) {
+        setError("Please enter your password (minimum 6 characters).");
         return;
       }
       finish();
@@ -62,10 +78,10 @@ export default function LoginPage() {
     setError(null);
 
     try {
-      const payload = {
-        email: data.email.trim(),
-        password: data.password,
-      };
+      const payload =
+        loginMode === "phone"
+          ? { phone: data.phone.trim(), password: data.password }
+          : { email: data.email.trim(), password: data.password };
 
       const res = await loginUser(payload);
 
@@ -152,7 +168,8 @@ export default function LoginPage() {
               Sign In to your account
             </h1>
             <p className="text-xs text-[#52635c] font-medium">
-              Step {current.stepNumber} of 02 · {step === 0 ? "Email Address" : "Password"}
+              Step {current.stepNumber} of 02 ·{" "}
+              {step === 0 ? (loginMode === "phone" ? "Mobile Number" : "Staff Email") : "Password"}
             </p>
           </div>
 
@@ -202,19 +219,42 @@ export default function LoginPage() {
                   <label className="block text-xs font-bold text-[#0d261e] mb-1.5">
                     {current.label}
                   </label>
-                  <input
-                    autoFocus
-                    type={current.type}
-                    value={data[current.key]}
-                    onChange={(e) => setData({ ...data, [current.key]: e.target.value })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && data[current.key]) {
-                        handleNext();
-                      }
-                    }}
-                    placeholder={current.placeholder}
-                    className="w-full h-12 px-4 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] focus:border-[#064e3b] focus:bg-white outline-none text-sm text-[#0d261e] transition"
-                  />
+                  {step === 0 && loginMode === "phone" ? (
+                    <div className="flex items-center rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] focus-within:border-[#064e3b] focus-within:bg-white transition overflow-hidden">
+                      <span className="px-3.5 h-12 flex items-center text-sm font-black text-[#064e3b] bg-emerald-50/70 border-r border-[#e6e2d8] select-none">
+                        +91
+                      </span>
+                      <input
+                        autoFocus
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={14}
+                        value={data.phone}
+                        onChange={(e) => setData({ ...data, phone: e.target.value })}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && data.phone) {
+                            handleNext();
+                          }
+                        }}
+                        placeholder={current.placeholder}
+                        className="flex-1 h-12 px-4 bg-transparent outline-none text-base sm:text-sm font-semibold text-[#0d261e]"
+                      />
+                    </div>
+                  ) : (
+                    <input
+                      autoFocus
+                      type={current.type}
+                      value={data[current.key]}
+                      onChange={(e) => setData({ ...data, [current.key]: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && data[current.key]) {
+                          handleNext();
+                        }
+                      }}
+                      placeholder={current.placeholder}
+                      className="w-full h-12 px-4 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] focus:border-[#064e3b] focus:bg-white outline-none text-base sm:text-sm text-[#0d261e] transition"
+                    />
+                  )}
                 </div>
 
                 <div className="flex items-center gap-3 pt-1">
@@ -246,14 +286,31 @@ export default function LoginPage() {
             )}
           </AnimatePresence>
 
-          <div className="pt-4 border-t border-gray-100 flex items-center justify-between text-xs text-[#52635c] font-medium">
-            <span>Don't have an account?</span>
-            <Link
-              href="/register"
-              className="text-[#064e3b] font-black hover:text-[#d4af37] underline"
-            >
-              Create Account →
-            </Link>
+          <div className="pt-4 border-t border-gray-100 space-y-2.5">
+            <div className="flex items-center justify-between text-xs text-[#52635c] font-medium">
+              <span>Don&apos;t have an account?</span>
+              <Link
+                href="/register"
+                className="text-[#064e3b] font-black hover:text-[#d4af37] underline"
+              >
+                Create Account →
+              </Link>
+            </div>
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setStep(0);
+                  setLoginMode(loginMode === "phone" ? "email" : "phone");
+                }}
+                className="text-[11px] font-bold text-[#52635c] hover:text-[#064e3b] underline cursor-pointer"
+              >
+                {loginMode === "phone"
+                  ? "Admin or Branch Staff? Sign in with email instead"
+                  : "Back to Mobile Number Sign In"}
+              </button>
+            </div>
           </div>
         </div>
       </main>

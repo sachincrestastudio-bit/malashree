@@ -30,8 +30,9 @@ export default function RegisterPage() {
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name.trim() || !formData.email.trim() || !formData.password) {
-      setError("Please fill in all required fields.");
+    const digits = formData.phone.replace(/\D/g, "").slice(-10);
+    if (!formData.name.trim() || digits.length !== 10 || !formData.password) {
+      setError("Please enter your full name, valid 10-digit mobile number, and password.");
       return;
     }
 
@@ -124,32 +125,25 @@ export default function RegisterPage() {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-[#0d261e] mb-1">
-                Email Address *
-              </label>
-              <input
-                type="email"
-                value={formData.email}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                placeholder="riya@example.com"
-                required
-                className="w-full h-11 px-4 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-xs text-[#0d261e] focus:border-[#064e3b] focus:bg-white outline-none transition"
-              />
-            </div>
-
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-[#0d261e] mb-1">
-                  Phone Number
+                  Mobile Number *
                 </label>
-                <input
-                  type="tel"
-                  value={formData.phone}
-                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  placeholder="+91 98765 43210"
-                  className="w-full h-11 px-4 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-xs text-[#0d261e] focus:border-[#064e3b] focus:bg-white outline-none transition"
-                />
+                <div className="flex items-center rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] focus-within:border-[#064e3b] focus-within:bg-white transition overflow-hidden">
+                  <span className="px-3 h-11 flex items-center text-xs font-black text-[#064e3b] bg-emerald-50/70 border-r border-[#e6e2d8] select-none">
+                    +91
+                  </span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    value={formData.phone}
+                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                    placeholder="98765 43210"
+                    required
+                    className="flex-1 h-11 px-3 bg-transparent text-base sm:text-xs text-[#0d261e] outline-none"
+                  />
+                </div>
               </div>
 
               <div>
@@ -162,9 +156,22 @@ export default function RegisterPage() {
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                   placeholder="Min. 6 characters"
                   required
-                  className="w-full h-11 px-4 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-xs text-[#0d261e] focus:border-[#064e3b] focus:bg-white outline-none transition"
+                  className="w-full h-11 px-4 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-base sm:text-xs text-[#0d261e] focus:border-[#064e3b] focus:bg-white outline-none transition"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#0d261e] mb-1">
+                Email Address (Optional)
+              </label>
+              <input
+                type="email"
+                value={formData.email}
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                placeholder="riya@example.com (Optional)"
+                className="w-full h-11 px-4 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-base sm:text-xs text-[#0d261e] focus:border-[#064e3b] focus:bg-white outline-none transition"
+              />
             </div>
 
             <div>
@@ -182,7 +189,7 @@ export default function RegisterPage() {
 
             <button
               type="submit"
-              disabled={loading || !formData.name || !formData.email || !formData.password}
+              disabled={loading || !formData.name || !formData.phone || !formData.password}
               className="w-full h-12 mt-2 rounded-xl bg-[#064e3b] text-[#d4af37] font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-[#0a5c46] disabled:opacity-50 transition shadow-xs cursor-pointer border border-[#d4af37]/30"
             >
               {loading ? (

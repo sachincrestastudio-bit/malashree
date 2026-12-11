@@ -23,7 +23,7 @@ import {
 import { Header } from "@/components/Header";
 import { BillSummaryDrawer } from "@/components/BillSummaryDrawer";
 import { useStore } from "@/lib/store";
-import { getAssignedKitchenDetails, findNearestKitchenAndAssign } from "@/actions/kitchen";
+import { getAssignedKitchenDetails, findNearestKitchenAndAssign, resolveAreaLabelFromGps } from "@/actions/kitchen";
 import { requestGPSLocation } from "@/services/client/LocationService";
 import { getKitchenMenu } from "@/actions/menu";
 import { syncCartWithServer, getCartDishDetails } from "@/actions/cart";
@@ -44,10 +44,19 @@ export default function CheckoutPage() {
 
   const [dbDishes, setDbDishes] = useState<any[]>([]);
   const [kitchenDetails, setKitchenDetails] = useState<any>(null);
-  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsLoading, setGpsLoading] = useState(true);
   const [gpsReady, setGpsReady] = useState(false);
+  const [gpsCoords, setGpsCoords] = useState<{
+    lat: number;
+    lng: number;
+    accuracy?: number;
+  } | null>(null);
+  const [gpsAreaLabel, setGpsAreaLabel] = useState<string | null>(null);
+  const [gpsError, setGpsError] = useState<string | null>(null);
   const [gpsNote, setGpsNote] = useState<string | null>(null);
   const hasRequestedGps = useRef(false);
+  const addressTouched = useRef(false);
+  const phoneTouched = useRef(false);
   const [pay, setPay] = useState<string>("upi");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,9 +64,7 @@ export default function CheckoutPage() {
   const [donePidgeId, setDonePidgeId] = useState<string | null>(null);
   const [showBillDrawer, setShowBillDrawer] = useState(false);
   const [settings, setSettings] = useState<any>(null);
-  const [deliveryAddress, setDeliveryAddress] = useState(
-    profile?.address || userLocation?.label || "Flat 402, Green Acres, Pimple Saudagar, Pune"
-  );
+  const [deliveryAddress, setDeliveryAddress] = useState(profile?.address || "");
   const [contactPhone, setContactPhone] = useState(profile?.phone || "");
   const [specialInstructions, setSpecialInstructions] = useState("");
 
@@ -234,12 +241,29 @@ export default function CheckoutPage() {
   const total = Math.max(0, subtotal + packaging + delivery + platformFee + gst - discount);
   const coupon = cartTotals?.couponCode || null;
 
+  // Hydrate saved profile address & phone cleanly once AuthSync resolves, without touching GPS coordinates
+  useEffect(() => {
+    if (profile?.address && !addressTouched.current && !deliveryAddress.trim()) {
+      setDeliveryAddress(profile.address);
+    }
+    if (profile?.phone && !phoneTouched.current && !contactPhone.trim()) {
+      setContactPhone(profile.phone);
+    }
+  }, [profile?.address, profile?.phone, deliveryAddress, contactPhone]);
+
   const handleUseGpsLocation = useCallback(async () => {
     setGpsLoading(true);
     setGpsReady(false);
+    setGpsError(null);
     setGpsNote(null);
     try {
       const coords = await requestGPSLocation();
+      setGpsCoords({
+        lat: coords.latitude,
+        lng: coords.longitude,
+        accuracy: coords.accuracy,
+      });
+
       const res = await findNearestKitchenAndAssign(coords.latitude, coords.longitude);
       if (res?.success && res?.nearestKitchen) {
         const nk = res.nearestKitchen;
@@ -264,14 +288,42 @@ export default function CheckoutPage() {
           address: nk.address,
         });
         setGpsReady(true);
+        const accLabel = coords.accuracy ? ` (±${coords.accuracy}m)` : "";
         setGpsNote(
-          `GPS locked (${coords.latitude.toFixed(6)}, ${coords.longitude.toFixed(6)}) · Nearest branch: ${nk.name}`,
+          `GPS locked${accLabel}: ${coords.latitude.toFixed(6)}, ${coords.longitude.toFixed(6)} · Matched branch: ${nk.name}`,
         );
+
+        // Background reverse geocode for display label only; never modifies GPS coordinates or typed address
+        resolveAreaLabelFromGps(coords.latitude, coords.longitude)
+          .then((areaLabel) => {
+            if (areaLabel) {
+              setGpsAreaLabel(areaLabel);
+              const cur = useStore.getState().userLocation;
+              if (cur && cur.lat === coords.latitude && cur.lng === coords.longitude) {
+                setUserLocation({ ...cur, label: areaLabel });
+              }
+            }
+          })
+          .catch(() => {});
+
+        // Re-sync cart pricing if branch changed
+        const currentCart = useStore.getState().cart;
+        if (currentCart.length > 0) {
+          syncCartWithServer(currentCart)
+            .then((synced) => {
+              if (synced?.totals) useStore.getState().setCartTotals(synced.totals);
+            })
+            .catch(() => {});
+        }
       } else {
-        setGpsNote(res?.error || "Could not match nearest kitchen for GPS coordinates.");
+        const errMsg = res?.error || "Could not match nearest kitchen for GPS coordinates.";
+        setGpsError(errMsg);
+        setGpsNote(errMsg);
       }
     } catch (err) {
-      setGpsNote(err instanceof Error ? err.message : "GPS permission denied or unavailable.");
+      const errMsg = err instanceof Error ? err.message : "GPS permission denied or unavailable.";
+      setGpsError(errMsg);
+      setGpsNote(errMsg);
     } finally {
       setGpsLoading(false);
     }
@@ -284,17 +336,23 @@ export default function CheckoutPage() {
   }, [handleUseGpsLocation]);
 
   const handlePlaceOrder = async () => {
-    const latestLoc = useStore.getState().userLocation;
     if (
       !gpsReady ||
-      typeof latestLoc?.lat !== "number" ||
-      !Number.isFinite(latestLoc.lat) ||
-      typeof latestLoc.lng !== "number" ||
-      !Number.isFinite(latestLoc.lng)
+      !gpsCoords ||
+      !Number.isFinite(gpsCoords.lat) ||
+      !Number.isFinite(gpsCoords.lng)
     ) {
       setError(
-        "Precise GPS location is required to place your order. Please allow location access and retry.",
+        "Mandatory GPS location is required for doorstep delivery. Please allow location access so we can pinpoint your address.",
       );
+      if (!gpsLoading) {
+        void handleUseGpsLocation();
+      }
+      return;
+    }
+
+    if (!deliveryAddress.trim()) {
+      setError("Please enter your Flat / House No., Building & Street details.");
       return;
     }
 
@@ -311,11 +369,11 @@ export default function CheckoutPage() {
     setLoading(true);
     setError(null);
 
-    const address = deliveryAddress.trim() || "Pimple Saudagar, Pune";
+    const address = deliveryAddress.trim();
     const latestBranchId = useStore.getState().branchId;
     const deliveryPayload = {
-      lat: latestLoc?.lat ?? null,
-      lng: latestLoc?.lng ?? null,
+      lat: gpsCoords.lat,
+      lng: gpsCoords.lng,
       contactPhone: contactPhone.trim(),
       specialInstructions: specialInstructions.trim() || null,
     };
@@ -405,7 +463,7 @@ export default function CheckoutPage() {
         }
       }
 
-      // Step 3: Place order, assign Pickup OTP & auto-dispatch to Pidge
+      // Step 3: Place order and auto-dispatch to Pidge
       const res: any = await placeOrder(
         cart,
         coupon,
@@ -497,64 +555,102 @@ export default function CheckoutPage() {
           {/* Left Column: Address & Payment Methods */}
           <div className="lg:col-span-7 xl:col-span-8 space-y-5">
             {/* 1. Delivery Address Card */}
-            <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#e6e2d8] shadow-2xs space-y-3">
-              <div className="flex items-center justify-between">
+            <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#e6e2d8] shadow-2xs space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
                 <h3 className="font-extrabold text-xs text-[#0d261e] uppercase tracking-wider flex items-center gap-1.5">
                   <MapPin className="size-4 text-[#d4af37]" />
-                  Delivery Address
+                  Delivery Address & Mandatory GPS
                 </h3>
                 <span className="text-[10px] bg-emerald-50 text-[#064e3b] border border-emerald-300 font-black px-2.5 py-0.5 rounded-md">
-                  HOME
+                  AUTO-GPS PIN
                 </span>
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-[#52635c] block mb-1.5">
+                  Flat / House No., Building, Floor & Street *
+                </label>
+                <textarea
+                  rows={3}
                   value={deliveryAddress}
-                  onChange={(e) => setDeliveryAddress(e.target.value)}
-                  placeholder="Flat, House no, Building, Street, Area, Pincode"
-                  className="flex-1 h-16 sm:h-14 px-4 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-sm sm:text-xs font-semibold text-[#0d261e] focus:outline-none focus:border-[#064e3b] focus:bg-white transition"
+                  onChange={(e) => {
+                    addressTouched.current = true;
+                    setDeliveryAddress(e.target.value);
+                  }}
+                  placeholder="Enter Flat / House No., Wing, Building Name, Road & Landmark (GPS pin stays automatically locked)"
+                  className="w-full min-h-[116px] sm:min-h-[76px] px-4 py-3 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-base sm:text-xs font-semibold text-[#0d261e] leading-relaxed focus:outline-none focus:border-[#064e3b] focus:bg-white transition resize-none"
                 />
-                <div className="flex gap-2 shrink-0">
+                <p className="text-[11px] text-[#52635c] mt-1">
+                  Typing your flat or building name only helps the rider find your door — your GPS coordinates stay fixed to your actual location.
+                </p>
+              </div>
+
+              {/* Automatic Mandatory GPS Lock Status */}
+              {gpsLoading && (
+                <div className="p-3 rounded-2xl bg-amber-50/80 border border-amber-200 flex items-center gap-2.5 text-xs font-bold text-[#0d261e]">
+                  <RefreshCw className="size-4 animate-spin text-[#064e3b] shrink-0" />
+                  <span>Capturing high-accuracy GPS coordinates & matching nearest branch automatically...</span>
+                </div>
+              )}
+
+              {!gpsLoading && gpsError && (
+                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-rose-800 font-bold">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="size-4 text-rose-700 shrink-0" />
+                    <span>{gpsError}</span>
+                  </div>
                   <button
                     type="button"
                     onClick={() => void handleUseGpsLocation()}
-                    disabled={gpsLoading}
-                    className="h-12 px-3.5 rounded-xl bg-white border border-[#064e3b]/30 text-[#064e3b] text-xs font-black hover:bg-emerald-50 transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
-                    title="Detect exact GPS latitude and longitude"
+                    className="self-start sm:self-auto px-3.5 py-2 rounded-xl bg-rose-700 text-white text-xs font-black hover:bg-rose-800 transition cursor-pointer flex items-center gap-1.5 shrink-0"
                   >
                     <LocateFixed className="size-3.5" />
-                    <span>
-                      {gpsLoading ? "Locating..." : gpsReady ? "Refresh GPS" : "Retry GPS"}
-                    </span>
+                    <span>Retry GPS</span>
                   </button>
                 </div>
-              </div>
-              {gpsReady &&
-                typeof userLocation?.lat === "number" &&
-                typeof userLocation?.lng === "number" && (
-                  <p className="text-[10px] font-mono text-[#064e3b] font-bold">
-                    Delivery Coordinates Ready for Pidge Map: {userLocation.lat.toFixed(6)},{" "}
-                    {userLocation.lng.toFixed(6)}
-                  </p>
-                )}
-              {gpsLoading && (
-                <p className="text-[11px] font-bold text-[#52635c]">
-                  Getting your precise GPS location and matching the nearest branch...
-                </p>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+
+              {gpsReady && gpsCoords && (
+                <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="space-y-0.5">
+                    <div className="font-black text-[#064e3b] flex items-center gap-1.5">
+                      <CheckCircle2 className="size-3.5 shrink-0" />
+                      <span>
+                        GPS Pin Locked{gpsCoords.accuracy ? ` (±${gpsCoords.accuracy}m)` : ""}
+                        {gpsAreaLabel ? ` · ${gpsAreaLabel}` : ""}
+                      </span>
+                    </div>
+                    <p className="font-mono text-[10px] text-[#52635c]">
+                      Exact Drop Coordinates: {gpsCoords.lat.toFixed(6)}, {gpsCoords.lng.toFixed(6)}
+                    </p>
+                  </div>
+                  {typeof gpsCoords.accuracy === "number" && gpsCoords.accuracy > 100 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleUseGpsLocation()}
+                      className="text-[11px] font-black text-[#064e3b] underline hover:text-[#0a5c46] cursor-pointer"
+                    >
+                      Refine GPS
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <div>
                   <label className="text-[10px] font-bold uppercase tracking-wider text-[#52635c] block mb-1">
                     Receiver Phone (For Rider) *
                   </label>
                   <input
                     type="tel"
+                    inputMode="numeric"
                     value={contactPhone}
-                    onChange={(e) => setContactPhone(e.target.value)}
+                    onChange={(e) => {
+                      phoneTouched.current = true;
+                      setContactPhone(e.target.value);
+                    }}
                     placeholder="10-digit mobile number"
-                    className="w-full h-11 px-3.5 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-xs font-semibold text-[#0d261e] focus:outline-none focus:border-[#064e3b] focus:bg-white transition"
+                    className="w-full h-12 sm:h-11 px-3.5 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-base sm:text-xs font-semibold text-[#0d261e] focus:outline-none focus:border-[#064e3b] focus:bg-white transition"
                   />
                 </div>
                 <div>
@@ -566,24 +662,20 @@ export default function CheckoutPage() {
                     value={specialInstructions}
                     onChange={(e) => setSpecialInstructions(e.target.value)}
                     placeholder="e.g. Gate 2, call on arrival (Optional)"
-                    className="w-full h-11 px-3.5 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-xs font-semibold text-[#0d261e] focus:outline-none focus:border-[#064e3b] focus:bg-white transition"
+                    className="w-full h-12 sm:h-11 px-3.5 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-base sm:text-xs font-semibold text-[#0d261e] focus:outline-none focus:border-[#064e3b] focus:bg-white transition"
                   />
                 </div>
               </div>
               <p className="text-[11px] text-[#52635c]">
-                Fulfilling Kitchen:{" "}
+                Auto-Matched Fulfilling Kitchen:{" "}
                 <span className="font-bold text-[#0d261e]">
                   {userLocation?.kitchenName || kitchenDetails?.name || "Malashree Kitchen"}
                 </span>{" "}
                 ({kitchenDetails?.area || userLocation?.label || "Pune"})
                 {userLocation?.distanceKm !== undefined ? ` · ${userLocation.distanceKm} km away` : ""}
               </p>
-              {gpsNote && (
-                <p
-                  className={`text-[11px] font-bold ${gpsReady ? "text-[#064e3b]" : "text-rose-700"}`}
-                >
-                  {gpsNote}
-                </p>
+              {gpsNote && !gpsReady && !gpsError && (
+                <p className="text-[11px] font-bold text-[#52635c]">{gpsNote}</p>
               )}
             </section>
 

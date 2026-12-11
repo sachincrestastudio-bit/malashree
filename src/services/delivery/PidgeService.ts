@@ -26,7 +26,6 @@ interface CreatePidgePayload {
   dropoff: PidgeAddress;
   codAmount?: number;
   billAmount?: number;
-  pickupOtp?: string | null;
   items?: Array<{ dishName: string; price: number; quantity: number }>;
 }
 
@@ -466,8 +465,7 @@ export class PidgeService {
 
     const totalQty = (payload.items || []).reduce((sum, i) => sum + (Number(i.quantity) || 1), 0) || 1;
     const pickupInstr =
-      payload.pickup.instructions ||
-      `Malashree Kitchen Pickup Desk · Order #${payload.orderNumber}${payload.pickupOtp ? ` · Pickup OTP: ${payload.pickupOtp}` : ""}`;
+      payload.pickup.instructions || `Malashree Kitchen Pickup Desk · Order #${payload.orderNumber}`;
     const dropoffInstr = payload.dropoff.instructions || "Customer Doorstep Delivery";
 
     const pidgePayload: Record<string, any> = {
@@ -535,14 +533,6 @@ export class PidgeService {
           cod_amount: payload.codAmount || 0,
           bill_amount: payload.billAmount || 100,
           order_category: "food",
-          ...(payload.pickupOtp
-            ? {
-                notes: [
-                  { name: "pickup_otp", value: String(payload.pickupOtp) },
-                  { name: "pickup_branch", value: payload.pickup.name || "Malashree Kitchen" },
-                ],
-              }
-            : {}),
           products: (payload.items || []).map((item) => ({
             name: item.dishName,
             price: item.price,
@@ -953,14 +943,9 @@ export class PidgeService {
 
     const dropoffPhone = deliveryAddr.contactPhone || customer.phone || "9876543210";
 
-    // Generate Pickup OTP up front so Kitchen & Pidge share the exact handover code
-    const pickupOtp =
-      order.pickupOtp || (await import("./PickupOtpService")).PickupOtpService.generateCode();
-
     const result = await this.createDeliveryTask({
       orderId: order._id.toString(),
       orderNumber: order.orderNumber,
-      pickupOtp,
       pickup: {
         name: kitchen.name || "Malashree Pure Veg",
         phone: pickupPhone,
@@ -972,7 +957,7 @@ export class PidgeService {
         pincode: pickupPincode,
         lat: kitchenLat,
         lng: kitchenLng,
-        instructions: `Malashree ${kitchen.name || "Kitchen"} Counter · Order #${order.orderNumber} · Pickup OTP: ${pickupOtp}`,
+        instructions: `Malashree ${kitchen.name || "Kitchen"} Counter · Order #${order.orderNumber}`,
       },
       dropoff: {
         name: customer.name || "Customer",
@@ -1033,14 +1018,6 @@ export class PidgeService {
       pidgeStatus: finalStatus,
       pidgeRiderName: finalRiderName,
       pidgeRiderPhone: finalRiderPhone,
-      ...(!order.pickupOtp
-        ? {
-            pickupOtp,
-            pickupOtpGeneratedAt: new Date(),
-            pickupOtpVerified: false,
-            pickupOtpAttempts: 0,
-          }
-        : {}),
       $push: {
         timeline: {
           status: order.orderStatus || "placed",

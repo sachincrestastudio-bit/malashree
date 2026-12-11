@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { PaymentService } from "@/services/finance/PaymentService";
 import { InvoiceService } from "@/services/finance/InvoiceService";
 import { InventoryService } from "@/services/inventory/InventoryService";
-import { PickupOtpService } from "@/services/delivery/PickupOtpService";
 import { PidgeService } from "@/services/delivery/PidgeService";
 import { SystemSetting } from "@/models/SystemSetting";
 import { Order } from "@/models/Order";
@@ -66,10 +65,6 @@ export async function POST(req: Request) {
       paymentMethod: resolvedMethod,
       paymentStatus: "completed",
       orderStatus: "placed",
-      pickupOtp: PickupOtpService.generateCode(),
-      pickupOtpGeneratedAt: new Date(),
-      pickupOtpVerified: false,
-      pickupOtpAttempts: 0,
     });
 
     transaction.order = order._id;

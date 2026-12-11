@@ -17,7 +17,12 @@ import {
 } from "lucide-react";
 import { useMemo, useEffect, useState } from "react";
 import { requestGPSLocation } from "@/services/client/LocationService";
-import { findNearestKitchenAndAssign, getAssignedKitchenDetails, matchAddressToKitchen } from "@/actions/kitchen";
+import {
+  findNearestKitchenAndAssign,
+  getAssignedKitchenDetails,
+  matchAddressToKitchen,
+  resolveAreaLabelFromGps,
+} from "@/actions/kitchen";
 import { LocationModal } from "@/components/LocationModal";
 
 export function Header() {
@@ -69,8 +74,11 @@ export function Header() {
 
       requestGPSLocation()
         .then(async (coords) => {
-          const res = await findNearestKitchenAndAssign(coords.latitude, coords.longitude);
-          applyMatch(res, coords.latitude, coords.longitude, res?.nearestKitchen?.area);
+          const [res, areaLabel] = await Promise.all([
+            findNearestKitchenAndAssign(coords.latitude, coords.longitude),
+            resolveAreaLabelFromGps(coords.latitude, coords.longitude),
+          ]);
+          applyMatch(res, coords.latitude, coords.longitude, areaLabel || res?.nearestKitchen?.area);
         })
         .catch(async () => {
           // If GPS denied, try matching user's saved profile address before defaulting to Pimple Saudagar
