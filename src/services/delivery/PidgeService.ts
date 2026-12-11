@@ -756,22 +756,25 @@ export class PidgeService {
         null;
 
       const config = await this.getConfig();
+      // Read strictly rider/driver GPS telemetry (never fulfillment.location which can mirror dropoff/event coords)
       const rawLat =
         fulfillment.rider?.latitude ??
         fulfillment.rider?.lat ??
-        fulfillment.location?.latitude ??
-        fulfillment.location?.lat;
+        fulfillment.driver?.latitude ??
+        fulfillment.driver?.lat;
       const rawLng =
         fulfillment.rider?.longitude ??
         fulfillment.rider?.lng ??
-        fulfillment.location?.longitude ??
-        fulfillment.location?.lng;
+        fulfillment.driver?.longitude ??
+        fulfillment.driver?.lng;
 
       let latNum = rawLat !== undefined && rawLat !== null ? Number(rawLat) : NaN;
       let lngNum = rawLng !== undefined && rawLng !== null ? Number(rawLng) : NaN;
 
-      // Also check Pidge's public rider-location telemetry endpoint if coordinates weren't embedded in order JSON
-      if ((Number.isNaN(latNum) || Number.isNaN(lngNum) || latNum === 0) && fulfillment.status) {
+      // Also check Pidge's public rider-location telemetry endpoint when fulfillment is active and rider is assigned
+      const isTerminalPidgeStatus =
+        statusRaw === "CANCELLED" || statusRaw === "DELIVERED" || statusRaw === "DISPOSED" || statusRaw === "LOST";
+      if ((Number.isNaN(latNum) || Number.isNaN(lngNum) || latNum === 0) && !isTerminalPidgeStatus && riderName) {
         try {
           const locRes = await fetch(
             `${config.baseUrl}/v1.0/store/tracking/rider-location?id=${encodeURIComponent(pidgeOrderId)}`,
@@ -789,8 +792,23 @@ export class PidgeService {
         } catch {}
       }
 
+      const custLat = Number(order.deliveryAddress?.latitude);
+      const custLng = Number(order.deliveryAddress?.longitude);
+      const matchesCustomerDrop =
+        !Number.isNaN(custLat) &&
+        !Number.isNaN(custLng) &&
+        Math.abs(latNum - custLat) < 0.00025 &&
+        Math.abs(lngNum - custLng) < 0.00025 &&
+        statusRaw !== "REACHED_DELIVERY" &&
+        statusRaw !== "DELIVERED";
+
       const driverCoords =
-        !Number.isNaN(latNum) && !Number.isNaN(lngNum) && latNum !== 0 && lngNum !== 0
+        !isTerminalPidgeStatus &&
+        !matchesCustomerDrop &&
+        !Number.isNaN(latNum) &&
+        !Number.isNaN(lngNum) &&
+        latNum !== 0 &&
+        lngNum !== 0
           ? { lat: latNum, lng: lngNum }
           : null;
 
@@ -1087,6 +1105,9 @@ export class PidgeService {
       }
 
       let lastErr = "Allocation rejected by Pidge.";
+      // Brief pause so Pidge finishes indexing newly created pidgeOrderId before /order/fulfill
+      await new Promise((r) => setTimeout(r, 1400));
+
       for (const candidate of validQuotes.slice(0, 3)) {
         const fulfillBody = {
           service: candidate.service,
@@ -1095,12 +1116,20 @@ export class PidgeService {
           network_id: candidate.network_id,
         };
 
-        const fulfillRes = await this.request("/v1.0/store/channel/vendor/order/fulfill", {
+        let fulfillRes = await this.request("/v1.0/store/channel/vendor/order/fulfill", {
           method: "POST",
           body: JSON.stringify(fulfillBody),
         });
 
-        const txt = fulfillRes ? await fulfillRes.text() : "";
+        let txt = fulfillRes ? await fulfillRes.text() : "";
+        if (fulfillRes && !fulfillRes.ok && txt.toLowerCase().includes("invalid order")) {
+          await new Promise((r) => setTimeout(r, 1500));
+          fulfillRes = await this.request("/v1.0/store/channel/vendor/order/fulfill", {
+            method: "POST",
+            body: JSON.stringify(fulfillBody),
+          });
+          txt = fulfillRes ? await fulfillRes.text() : "";
+        }
         let parsed: any = txt;
         try {
           parsed = JSON.parse(txt);

@@ -61,14 +61,14 @@ export async function POST(req: Request) {
     const rawLat =
       fulfillment.rider?.latitude ??
       fulfillment.rider?.lat ??
-      fulfillment.location?.latitude ??
-      fulfillment.location?.lat ??
+      fulfillment.driver?.latitude ??
+      fulfillment.driver?.lat ??
       body.rider_lat;
     const rawLng =
       fulfillment.rider?.longitude ??
       fulfillment.rider?.lng ??
-      fulfillment.location?.longitude ??
-      fulfillment.location?.lng ??
+      fulfillment.driver?.longitude ??
+      fulfillment.driver?.lng ??
       body.rider_lng;
     const parsedLat = rawLat !== undefined && rawLat !== null ? Number(rawLat) : NaN;
     const parsedLng = rawLng !== undefined && rawLng !== null ? Number(rawLng) : NaN;

@@ -159,11 +159,15 @@ export default function OrderTrackingClient({ initialData, orderId }: OrderTrack
       lng: hasCustomerLng ? order.deliveryAddress.longitude : k.lng + 0.008,
     };
 
+    const isActiveForRiderPin =
+      order.orderStatus !== "cancelled" && order.orderStatus !== "delivered";
     let d: { lat: number; lng: number } | undefined;
-    if (pidgeDriverLocation?.lat && pidgeDriverLocation?.lng) {
-      d = { lat: pidgeDriverLocation.lat, lng: pidgeDriverLocation.lng };
-    } else if (driverProfile?.location?.lat && driverProfile?.location?.lng) {
-      d = { lat: driverProfile.location.lat, lng: driverProfile.location.lng };
+    if (isActiveForRiderPin) {
+      if (pidgeDriverLocation?.lat && pidgeDriverLocation?.lng) {
+        d = { lat: pidgeDriverLocation.lat, lng: pidgeDriverLocation.lng };
+      } else if (driverProfile?.location?.lat && driverProfile?.location?.lng) {
+        d = { lat: driverProfile.location.lat, lng: driverProfile.location.lng };
+      }
     }
 
     const dist = haversineKm(k.lat, k.lng, c.lat, c.lng);

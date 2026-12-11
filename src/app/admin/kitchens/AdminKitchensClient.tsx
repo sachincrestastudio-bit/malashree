@@ -354,37 +354,37 @@ export default function AdminKitchensClient({ kitchens }: { kitchens: Kitchen[] 
                 </div>
 
                 {/* Card footer */}
-                <div className="px-5 py-3 border-t border-ink/5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-cream/30">
-                  <div className="flex items-center gap-2">
+                <div className="px-4 sm:px-5 py-3 border-t border-ink/5 flex flex-wrap items-center justify-between gap-2.5 bg-cream/30">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <Link
                       href={`/kitchen/dashboard?kitchenId=${k.id}`}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#064e3b] text-[#d4af37] text-[10px] font-mono tracking-widest uppercase font-bold hover:bg-[#0a5c46] transition shadow-xs self-start"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#064e3b] text-[#d4af37] text-[10px] font-mono tracking-wider uppercase font-bold hover:bg-[#0a5c46] transition shadow-xs whitespace-nowrap"
                     >
-                      <LayoutDashboard className="size-3" />
+                      <LayoutDashboard className="size-3 shrink-0" />
                       <span>Open Dashboard</span>
                     </Link>
 
                     <button
                       onClick={() => openCredentialsModal(k)}
                       title="Set Login Credentials for this branch"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#064e3b]/30 bg-white text-[#064e3b] text-[10px] font-mono tracking-wider uppercase font-bold hover:bg-emerald-50 transition cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#064e3b]/30 bg-white text-[#064e3b] text-[10px] font-mono tracking-wider uppercase font-bold hover:bg-emerald-50 transition cursor-pointer whitespace-nowrap"
                     >
-                      <KeyRound className="size-3" />
+                      <KeyRound className="size-3 shrink-0" />
                       <span>Credentials</span>
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-3 self-end sm:self-auto">
+                  <div className="flex items-center gap-3 ml-auto shrink-0">
                     <button
                       onClick={() => openEdit(k)}
-                      className="flex items-center gap-1.5 text-[10px] font-mono tracking-widest uppercase text-olive-dark hover:text-ink transition cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[10px] font-mono tracking-wider uppercase text-olive-dark hover:text-ink transition cursor-pointer whitespace-nowrap"
                     >
                       <Pencil className="size-3" /> Edit
                     </button>
                     <button
                       onClick={() => handleDelete(k.id, k.name)}
                       disabled={deletingId === k.id}
-                      className="flex items-center gap-1.5 text-[10px] font-mono tracking-widest uppercase text-olive/50 hover:text-red-600 transition disabled:opacity-30 cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[10px] font-mono tracking-wider uppercase text-olive/70 hover:text-red-600 transition disabled:opacity-30 cursor-pointer whitespace-nowrap"
                     >
                       <Trash2 className="size-3" /> Remove
                     </button>

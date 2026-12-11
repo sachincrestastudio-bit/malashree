@@ -156,8 +156,14 @@ export async function getOrderTrackingData(orderId: string, forceSync = false) {
       }
     }
 
+    const isOrderInactive =
+      sanitizedOrder.orderStatus === "cancelled" || sanitizedOrder.orderStatus === "delivered";
+    const hasAssignedRider = Boolean(sanitizedOrder.pidgeRiderName || order.driverId);
     const cachedPidgeCoords =
-      (order as any).pidgeDriverLat && (order as any).pidgeDriverLng
+      !isOrderInactive &&
+      hasAssignedRider &&
+      (order as any).pidgeDriverLat &&
+      (order as any).pidgeDriverLng
         ? { lat: Number((order as any).pidgeDriverLat), lng: Number((order as any).pidgeDriverLng) }
         : null;
 
@@ -165,7 +171,7 @@ export async function getOrderTrackingData(orderId: string, forceSync = false) {
       JSON.stringify({
         order: sanitizedOrder,
         driverProfile,
-        pidgeDriverLocation: pidgeLive?.driverCoords || cachedPidgeCoords,
+        pidgeDriverLocation: isOrderInactive ? null : pidgeLive?.driverCoords || cachedPidgeCoords,
       })
     );
   } catch (err: any) {

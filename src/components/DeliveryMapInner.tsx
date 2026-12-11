@@ -87,7 +87,7 @@ export default function DeliveryMapInner({
       return L.divIcon({
         className: "custom-leaflet-marker",
         html: `
-          <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);">
+          <div style="width:max-content;display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-19px);">
             <div style="position:relative;display:flex;align-items:center;justify-content:center;width:38px;height:38px;">
               ${
                 opts.pulse
@@ -156,7 +156,7 @@ export default function DeliveryMapInner({
         borderColor: "#0d261e",
         pulseColor: "#fbbf24",
         emoji: "📍",
-        tag: "Your Drop",
+        tag: "Your Location",
         pulse: Boolean(driverLocation?.lat),
       });
       L.marker(pos, { icon }).addTo(map).bindPopup(

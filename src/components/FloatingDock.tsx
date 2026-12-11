@@ -21,14 +21,13 @@ export function FloatingDock() {
     setPendingPath(null);
   }, [path]);
 
-  // Do not render dock on internal portal pages, cart, checkout, or order tracking pages
+  // Do not render dock on internal portal pages, checkout, or order tracking pages
   if (
     !isMounted ||
     path?.startsWith("/admin") ||
     path?.startsWith("/kitchen") ||
     path?.startsWith("/delivery") ||
     path?.startsWith("/api") ||
-    path === "/cart" ||
     path === "/checkout" ||
     path?.startsWith("/orders")
   ) {

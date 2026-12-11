@@ -159,7 +159,7 @@ export default function CartPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#fbf9f4] text-[#0d261e] font-sans antialiased pb-36 lg:pb-20">
+    <div className="min-h-screen bg-[#fbf9f4] text-[#0d261e] font-sans antialiased pb-48 md:pb-36 lg:pb-20">
       <Header />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
@@ -443,8 +443,8 @@ export default function CartPage() {
         grandTotal={grandTotal}
       />
 
-      {/* Mobile Fixed Action Bar */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-[#e6e2d8] p-4 shadow-xl">
+      {/* Mobile Fixed Action Bar (Positioned above FloatingDock on <md) */}
+      <div className="lg:hidden fixed bottom-[76px] md:bottom-0 left-3 right-3 md:left-0 md:right-0 z-30 bg-white/95 backdrop-blur-md border md:border-t border-[#e6e2d8] rounded-2xl md:rounded-none p-3.5 md:p-4 shadow-xl">
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-4">
           <div
             onClick={() => setShowBillDrawer(true)}
@@ -461,7 +461,7 @@ export default function CartPage() {
 
           <Link
             href="/checkout"
-            className="px-8 py-3.5 rounded-2xl bg-[#064e3b] text-[#d4af37] font-black text-xs uppercase tracking-wider hover:bg-[#0a5c46] transition shadow-md flex items-center gap-2 border border-[#d4af37]/30 text-center"
+            className="press-scale px-6 sm:px-8 py-3 rounded-2xl bg-[#064e3b] text-[#d4af37] font-black text-xs uppercase tracking-wider hover:bg-[#0a5c46] transition shadow-md flex items-center gap-2 border border-[#d4af37]/30 text-center"
           >
             <span>Proceed to Checkout</span>
             <ChevronRight className="size-4" />
