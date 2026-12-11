@@ -1,5 +1,3 @@
-"use server";
-
 import { connectToDatabase } from "@/database/mongoose";
 import { Order } from "@/models/Order";
 import { User } from "@/models/User";
