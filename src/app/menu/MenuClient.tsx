@@ -253,7 +253,7 @@ export default function MenuClient({
                 <button
                   key={cat}
                   onClick={() => setSelectedCategory(cat)}
-                  className={`px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 shadow-2xs ${
+                  className={`press-scale px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap cursor-pointer flex items-center gap-1.5 shadow-2xs ${
                     isSelected
                       ? "bg-[#064e3b] text-[#d4af37] shadow-xs border border-[#d4af37]/30"
                       : "bg-white text-[#52635c] border border-[#e6e2d8] hover:border-[#d4af37]"
@@ -351,7 +351,7 @@ export default function MenuClient({
                     return (
                       <div
                         key={dish.id}
-                        className="dish-card-opt bg-white rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 border border-[#e6e2d8] shadow-2xs flex flex-col justify-between hover:border-[#d4af37] transition group hover:shadow-sm"
+                        className="dish-card-opt hover-lift bg-white rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 border border-[#e6e2d8] shadow-2xs flex flex-col justify-between hover:border-[#d4af37] group hover:shadow-md"
                       >
                         {/* Photo Container */}
                         <div className="relative w-full aspect-4/3 rounded-xl sm:rounded-2xl overflow-hidden bg-gray-100 mb-2 sm:mb-3">
@@ -390,13 +390,13 @@ export default function MenuClient({
                                     veg: dish.veg,
                                   })
                                 }
-                                className="w-full h-7 sm:h-8.5 bg-white border border-[#064e3b] text-[#064e3b] rounded-xl text-[11px] sm:text-xs font-black uppercase tracking-wider shadow-md hover:bg-[#064e3b] hover:text-[#d4af37] transition flex items-center justify-center gap-1 cursor-pointer"
+                                className="press-scale w-full h-7 sm:h-8.5 bg-white border border-[#064e3b] text-[#064e3b] rounded-xl text-[11px] sm:text-xs font-black uppercase tracking-wider shadow-md hover:bg-[#064e3b] hover:text-[#d4af37] flex items-center justify-center gap-1 cursor-pointer"
                               >
                                 <span>ADD</span>
                                 <Plus className="size-3 stroke-[3]" />
                               </button>
                             ) : (
-                              <div className="w-full h-7 sm:h-8.5 bg-[#064e3b] text-[#d4af37] rounded-xl flex items-center justify-between px-2 shadow-md">
+                              <div className="animate-badge-pop w-full h-7 sm:h-8.5 bg-[#064e3b] text-[#d4af37] rounded-xl flex items-center justify-between px-2 shadow-md">
                                 <button
                                   onClick={() => removeFromCart(dish.id)}
                                   className="p-1 hover:bg-black/20 rounded cursor-pointer text-[#d4af37]"

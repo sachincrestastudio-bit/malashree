@@ -47,9 +47,9 @@ export function FloatingDock() {
   return (
     <nav
       aria-label="Bottom Navigation"
-      className="md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-40 pointer-events-auto"
+      className="md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-40 pointer-events-auto animate-in fade-in slide-in-from-bottom-4 duration-300"
     >
-      <div className="bg-[#064e3b]/95 backdrop-blur-xl border border-[#d4af37]/30 rounded-full px-3 py-1.5 shadow-[0_12px_36px_rgba(6,78,59,0.35)] flex items-center gap-1 text-white/80">
+      <div className="bg-[#064e3b]/95 backdrop-blur-xl border border-[#d4af37]/30 rounded-full p-1.5 shadow-[0_12px_36px_rgba(6,78,59,0.35)] flex items-center gap-1.5 text-white/80">
         {mobileNavItems.map((item) => {
           const isActive =
             activePath === item.to || (item.to !== "/" && activePath?.startsWith(item.to));
@@ -60,27 +60,33 @@ export function FloatingDock() {
               key={item.to}
               href={item.to}
               prefetch={true}
+              aria-label={item.label}
               onClick={() => {
                 if (item.to !== path) setPendingPath(item.to);
               }}
-              className={`relative flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition-all duration-150 active:scale-95 ${
+              className={`relative flex items-center justify-center rounded-full text-xs font-bold transition-all duration-200 ease-out active:scale-95 ${
                 isActive
-                  ? "text-[#064e3b] bg-[#d4af37] shadow-xs font-black"
-                  : "text-white/80 hover:text-white hover:bg-white/10"
+                  ? "gap-1.5 px-4 py-2 text-[#064e3b] bg-[#d4af37] shadow-xs font-black"
+                  : "size-10 text-white/80 hover:text-white hover:bg-white/10"
               }`}
             >
               <div className="relative flex items-center justify-center">
-                <Icon className="size-4 shrink-0" />
+                <Icon className="size-4.5 shrink-0" />
                 {!isActive && item.count !== undefined && item.count > 0 && (
-                  <span className="absolute -top-2 -right-2 size-4 rounded-full bg-[#d4af37] text-[#064e3b] text-[9px] font-black flex items-center justify-center">
+                  <span
+                    key={item.count}
+                    className="animate-badge-pop absolute -top-2 -right-2 size-4 rounded-full bg-[#d4af37] text-[#064e3b] text-[9px] font-black flex items-center justify-center shadow-xs"
+                  >
                     {item.count}
                   </span>
                 )}
               </div>
 
-              <span className="text-[11px] font-bold tracking-tight">
-                {item.label}
-              </span>
+              {isActive && (
+                <span className="text-[11px] font-black tracking-tight whitespace-nowrap animate-in fade-in slide-in-from-left-1 duration-200">
+                  {item.label}
+                </span>
+              )}
             </Link>
           );
         })}

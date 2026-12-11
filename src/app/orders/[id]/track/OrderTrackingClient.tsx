@@ -189,7 +189,7 @@ export default function OrderTrackingClient({ initialData, orderId }: OrderTrack
     <div className="min-h-screen bg-[#fbf9f4] text-[#0d261e] font-sans antialiased pb-32">
       <Header />
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 space-y-4">
+      <main className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 space-y-4 animate-page-enter">
         {/* Top Navigation */}
         <div className="flex items-center justify-between">
           <Link
@@ -326,9 +326,9 @@ export default function OrderTrackingClient({ initialData, orderId }: OrderTrack
                 return (
                   <div key={step.key} className="flex flex-col items-center space-y-1.5">
                     <div
-                      className={`size-9 rounded-2xl grid place-items-center transition ${
+                      className={`size-9 rounded-2xl grid place-items-center transition-all duration-300 ${
                         isCurrent
-                          ? "bg-[#064e3b] text-[#d4af37] shadow-md ring-4 ring-[#064e3b]/20"
+                          ? "bg-[#064e3b] text-[#d4af37] shadow-md ring-4 ring-[#064e3b]/20 scale-105"
                           : isCompleted
                           ? "bg-[#064e3b] text-white"
                           : "bg-gray-100 text-gray-400"

@@ -168,7 +168,7 @@ export function Header() {
             {/* Desktop / Tablet Auto Delivery Location Badge */}
             <button
               onClick={() => setShowLocationModal(true)}
-              className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white border border-[#e6e2d8] hover:border-[#d4af37] transition text-xs font-semibold text-[#0d261e] min-w-0 shadow-2xs group cursor-pointer text-left"
+              className="press-scale hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white border border-[#e6e2d8] hover:border-[#d4af37] text-xs font-semibold text-[#0d261e] min-w-0 shadow-2xs group cursor-pointer text-left"
             >
               <MapPin className="size-4 text-[#d4af37] shrink-0 group-hover:scale-110 transition" />
               <div className="flex flex-col text-left leading-tight min-w-0">
@@ -259,13 +259,16 @@ export function Header() {
             {/* Cart Button */}
             <Link
               href="/cart"
-              className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 h-10 rounded-xl bg-[#064e3b] text-[#d4af37] hover:bg-[#0a5c46] transition text-xs font-bold shadow-xs border border-[#d4af37]/30"
+              className="press-scale flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 h-10 rounded-xl bg-[#064e3b] text-[#d4af37] hover:bg-[#0a5c46] text-xs font-bold shadow-xs border border-[#d4af37]/30"
             >
               <ShoppingBag className="size-4" />
               {cartCount > 0 ? (
                 <>
                   <span className="text-white font-extrabold">₹{cartTotal.toFixed(2)}</span>
-                  <span className="size-4.5 rounded-full bg-[#d4af37] text-[#064e3b] text-[10px] font-black grid place-items-center">
+                  <span
+                    key={cartCount}
+                    className="animate-badge-pop size-4.5 rounded-full bg-[#d4af37] text-[#064e3b] text-[10px] font-black grid place-items-center"
+                  >
                     {cartCount}
                   </span>
                 </>

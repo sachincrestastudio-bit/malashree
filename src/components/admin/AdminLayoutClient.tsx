@@ -64,7 +64,7 @@ export function AdminLayoutClient({ user, children }: AdminLayoutClientProps) {
   const activeItem = navigation.find((n) => path?.startsWith(n.href)) || navigation[0];
 
   return (
-    <div className="min-h-screen bg-[#fbf9f4] flex flex-col md:flex-row text-[#0d261e] font-sans antialiased">
+    <div className="min-h-screen md:h-screen md:overflow-hidden bg-[#fbf9f4] flex flex-col md:flex-row text-[#0d261e] font-sans antialiased">
       {/* ========================================================================= */}
       {/* 1. MOBILE TOP HEADER (Visible on screens < 768px) */}
       {/* ========================================================================= */}
@@ -218,15 +218,15 @@ export function AdminLayoutClient({ user, children }: AdminLayoutClientProps) {
       {/* ========================================================================= */}
       {/* 4. DESKTOP PERMANENT SIDEBAR (Visible on screens >= 768px) */}
       {/* ========================================================================= */}
-      <aside className="hidden md:flex w-64 bg-[#064e3b] text-white flex-col shrink-0 border-r border-[#d4af37]/30 min-h-screen">
+      <aside className="hidden md:flex w-64 bg-[#064e3b] text-white flex-col shrink-0 border-r border-[#d4af37]/30 h-screen sticky top-0 overflow-hidden">
         {/* Logo */}
-        <div className="h-16 flex items-center px-6 border-b border-[#d4af37]/20">
+        <div className="h-14 flex items-center px-5 border-b border-[#d4af37]/20 shrink-0">
           <Link href="/admin/dashboard" className="flex items-center gap-2.5">
             <div className="flex flex-col leading-none">
-              <span className="font-black italic text-2xl tracking-tight text-white">
+              <span className="font-black italic text-xl tracking-tight text-white">
                 Malashree
               </span>
-              <span className="text-[10px] font-black uppercase tracking-[0.22em] text-[#d4af37]">
+              <span className="text-[9px] font-black uppercase tracking-[0.22em] text-[#d4af37]">
                 Pure Veg
               </span>
             </div>
@@ -237,7 +237,7 @@ export function AdminLayoutClient({ user, children }: AdminLayoutClientProps) {
         </div>
 
         {/* Portal status line */}
-        <div className="px-6 py-2.5 border-b border-[#d4af37]/15 flex items-center justify-between">
+        <div className="px-5 py-2 border-b border-[#d4af37]/15 flex items-center justify-between shrink-0">
           <span className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
             Control Center
           </span>
@@ -247,33 +247,35 @@ export function AdminLayoutClient({ user, children }: AdminLayoutClientProps) {
           </span>
         </div>
 
-        {/* Nav links */}
-        <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-          {navigation.map((item) => {
-            const isActive = path === item.href || (item.href !== "/admin/dashboard" && path?.startsWith(item.href));
-            const Icon = item.icon;
+        {/* Nav links (Fits cleanly without scrolling) */}
+        <nav className="flex-1 overflow-hidden p-2.5 flex flex-col justify-between">
+          <div className="space-y-0.5">
+            {navigation.map((item) => {
+              const isActive = path === item.href || (item.href !== "/admin/dashboard" && path?.startsWith(item.href));
+              const Icon = item.icon;
 
-            return (
-              <Link
-                key={item.name}
-                href={item.href}
-                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition ${
-                  isActive
-                    ? "bg-[#d4af37] text-[#064e3b] font-black shadow-xs"
-                    : "text-white/75 hover:bg-white/10 hover:text-white"
-                }`}
-              >
-                <Icon className={`size-4 shrink-0 ${isActive ? "text-[#064e3b]" : "text-[#d4af37]"}`} />
-                <span>{item.name}</span>
-              </Link>
-            );
-          })}
+              return (
+                <Link
+                  key={item.name}
+                  href={item.href}
+                  className={`flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-[12px] leading-tight font-bold transition ${
+                    isActive
+                      ? "bg-[#d4af37] text-[#064e3b] font-black shadow-xs"
+                      : "text-white/75 hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  <Icon className={`size-3.5 shrink-0 ${isActive ? "text-[#064e3b]" : "text-[#d4af37]"}`} />
+                  <span className="truncate">{item.name}</span>
+                </Link>
+              );
+            })}
+          </div>
         </nav>
 
         {/* User info */}
-        <div className="p-4 border-t border-[#d4af37]/20 bg-black/10 space-y-3">
-          <div className="flex items-center gap-3">
-            <div className="size-9 rounded-xl bg-[#d4af37] text-[#064e3b] font-black text-sm grid place-items-center">
+        <div className="p-3 border-t border-[#d4af37]/20 bg-black/10 space-y-2 shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="size-8 rounded-xl bg-[#d4af37] text-[#064e3b] font-black text-xs grid place-items-center shrink-0">
               {user?.name?.charAt(0) || "A"}
             </div>
             <div className="min-w-0 flex-1">
@@ -284,7 +286,7 @@ export function AdminLayoutClient({ user, children }: AdminLayoutClientProps) {
 
           <Link
             href="/"
-            className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center gap-2 transition"
+            className="w-full py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center gap-2 transition"
           >
             <LogOut className="size-3.5" />
             <span>Exit to Storefront</span>

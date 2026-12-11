@@ -123,7 +123,7 @@
 @keyframes pageFadeIn {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -131,8 +131,76 @@
   }
 }
 
+@keyframes cardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes badgePop {
+  0% {
+    transform: scale(0.78);
+    opacity: 0.7;
+  }
+  65% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 .animate-page-enter {
-  animation: pageFadeIn 160ms ease-out both;
+  animation: pageFadeIn 260ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-card-enter {
+  animation: cardEnter 280ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-badge-pop {
+  animation: badgePop 220ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.hover-lift {
+  transition: transform 200ms cubic-bezier(0.2, 0, 0, 1), box-shadow 200ms cubic-bezier(0.2, 0, 0, 1), border-color 200ms ease;
+}
+
+.hover-lift:hover {
+  transform: translateY(-2px);
+}
+
+.hover-lift:active {
+  transform: translateY(0);
+}
+
+.press-scale {
+  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), background-color 180ms ease, border-color 180ms ease;
+}
+
+.press-scale:active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-page-enter,
+  .animate-card-enter,
+  .animate-badge-pop {
+    animation: none !important;
+  }
+  .hover-lift,
+  .hover-lift:hover,
+  .press-scale,
+  .press-scale:active {
+    transition: none !important;
+    transform: none !important;
+  }
 }
 
 .dish-card-opt {

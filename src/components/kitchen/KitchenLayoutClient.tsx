@@ -71,7 +71,7 @@ export function KitchenLayoutClient({
   };
 
   return (
-    <div className="min-h-screen bg-[#fbf9f4] flex flex-col md:flex-row text-[#0d261e] font-sans antialiased">
+    <div className="min-h-screen md:h-screen md:overflow-hidden bg-[#fbf9f4] flex flex-col md:flex-row text-[#0d261e] font-sans antialiased">
       {/* ========================================================================= */}
       {/* 1. MOBILE TOP HEADER */}
       {/* ========================================================================= */}
@@ -216,7 +216,7 @@ export function KitchenLayoutClient({
       {/* ========================================================================= */}
       {/* 4. DESKTOP PERMANENT SIDEBAR */}
       {/* ========================================================================= */}
-      <aside className="hidden md:flex w-64 bg-[#064e3b] text-white flex-col shrink-0 border-r border-[#d4af37]/30 min-h-screen">
+      <aside className="hidden md:flex w-64 bg-[#064e3b] text-white flex-col shrink-0 border-r border-[#d4af37]/30 h-screen sticky top-0 overflow-hidden">
         {/* Logo */}
         <div className="h-16 flex items-center px-6 border-b border-[#d4af37]/20">
           <Link href="/kitchen/dashboard" className="flex items-center gap-2.5">
@@ -281,7 +281,7 @@ export function KitchenLayoutClient({
         </div>
 
         {/* Navigation links */}
-        <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+        <nav className="flex-1 overflow-hidden p-3 space-y-1">
           {navigation.map((item) => {
             const isActive =
               path === item.href ||

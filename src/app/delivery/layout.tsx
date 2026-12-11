@@ -25,7 +25,7 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 font-sans text-slate-300 pb-20 md:pb-0 flex flex-col md:flex-row">
+    <div className="min-h-screen md:h-screen md:overflow-hidden bg-slate-950 font-sans text-slate-300 pb-20 md:pb-0 flex flex-col md:flex-row">
       {/* Mobile Top App Bar */}
       <div className="md:hidden sticky top-0 z-50 bg-slate-900 border-b border-slate-800 px-4 py-3 flex items-center justify-between shadow-sm">
         <div className="flex items-center gap-2 font-bold text-white text-lg">
@@ -41,12 +41,12 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
       </div>
 
       {/* Desktop Sidebar (hidden on mobile, but provides a fallback layout) */}
-      <aside className="hidden md:flex w-64 bg-slate-900 border-r border-slate-800 flex-col shrink-0">
+      <aside className="hidden md:flex w-64 bg-slate-900 border-r border-slate-800 flex-col shrink-0 h-screen sticky top-0 overflow-hidden">
         <div className="h-16 flex items-center px-6 bg-slate-900 font-bold text-white text-xl border-b border-slate-800">
           <Bike className="w-6 h-6 text-blue-500 mr-2" />
           Delivery<span className="text-blue-500 ml-1">App</span>
         </div>
-        <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-1">
+        <nav className="flex-1 overflow-hidden py-4 px-3 space-y-1">
           {bottomNav.map((item) => {
             const Icon = item.icon;
             return (
