@@ -22,7 +22,6 @@ import {
 } from "lucide-react";
 import { Header } from "@/components/Header";
 import { BillSummaryDrawer } from "@/components/BillSummaryDrawer";
-import { DeliveryMap } from "@/components/DeliveryMap";
 import { AddressModulesInput } from "@/components/AddressModulesInput";
 import { useStore } from "@/lib/store";
 import { getAssignedKitchenDetails, findNearestKitchenAndAssign, resolveAreaLabelFromGps } from "@/actions/kitchen";
@@ -729,78 +728,28 @@ export default function CheckoutPage() {
               )}
 
               {gpsReady && gpsCoords && (
-                <div className="space-y-2.5">
-                  <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <div className="space-y-0.5">
-                      <div className="font-black text-[#064e3b] flex items-center gap-1.5">
-                        <CheckCircle2 className="size-3.5 shrink-0" />
-                        <span>
-                          GPS Pin Locked{gpsCoords.accuracy ? ` (±${gpsCoords.accuracy}m)` : ""}
-                          {gpsAreaLabel ? ` · ${gpsAreaLabel}` : ""}
-                        </span>
-                      </div>
-                      <p className="font-mono text-[10px] text-[#52635c]">
-                        Exact Drop Coordinates: {gpsCoords.lat.toFixed(6)}, {gpsCoords.lng.toFixed(6)}
-                      </p>
+                <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="space-y-0.5">
+                    <div className="font-black text-[#064e3b] flex items-center gap-1.5">
+                      <CheckCircle2 className="size-3.5 shrink-0" />
+                      <span>
+                        GPS Pin Locked{gpsCoords.accuracy ? ` (±${gpsCoords.accuracy}m)` : ""}
+                        {gpsAreaLabel ? ` · ${gpsAreaLabel}` : ""}
+                      </span>
                     </div>
-                    {typeof gpsCoords.accuracy === "number" && gpsCoords.accuracy > 100 && (
-                      <button
-                        type="button"
-                        onClick={() => void handleUseGpsLocation()}
-                        className="text-[11px] font-black text-[#064e3b] underline hover:text-[#0a5c46] cursor-pointer"
-                      >
-                        Refine GPS
-                      </button>
-                    )}
+                    <p className="font-mono text-[10px] text-[#52635c]">
+                      Exact Drop Coordinates: {gpsCoords.lat.toFixed(6)}, {gpsCoords.lng.toFixed(6)}
+                    </p>
                   </div>
-
-                  <DeliveryMap
-                    theme="light"
-                    height="185px"
-                    kitchenLocation={
-                      kitchenDetails?.location?.coordinates?.length >= 2
-                        ? {
-                            lat:
-                              kitchenDetails.location.coordinates[0] < 50 &&
-                              kitchenDetails.location.coordinates[1] > 60
-                                ? Number(kitchenDetails.location.coordinates[0])
-                                : Number(kitchenDetails.location.coordinates[1]),
-                            lng:
-                              kitchenDetails.location.coordinates[0] < 50 &&
-                              kitchenDetails.location.coordinates[1] > 60
-                                ? Number(kitchenDetails.location.coordinates[1])
-                                : Number(kitchenDetails.location.coordinates[0]),
-                            label: kitchenDetails.name || "Malashree Kitchen",
-                            sublabel: kitchenDetails.area || "Fulfilling Branch",
-                          }
-                        : undefined
-                    }
-                    customerLocation={{
-                      lat: gpsCoords.lat,
-                      lng: gpsCoords.lng,
-                      label: "Your GPS Pin",
-                      sublabel:
-                        gpsAreaLabel ||
-                        [exactAddress.trim(), googleAddress.trim()].filter(Boolean).join(", ") ||
-                        "Doorstep Location",
-                    }}
-                    onRouteInfo={(info) => {
-                      if (info?.distanceKm && info.distanceKm !== roadDistanceKm) {
-                        setRoadDistanceKm(info.distanceKm);
-                        if (cart.length > 0) {
-                          syncCartWithServer(cart, coupon, {
-                            customerLat: gpsCoords.lat,
-                            customerLng: gpsCoords.lng,
-                            roadDistanceKm: info.distanceKm,
-                          })
-                            .then((synced) => {
-                              if (synced?.totals) useStore.getState().setCartTotals(synced.totals);
-                            })
-                            .catch(() => {});
-                        }
-                      }
-                    }}
-                  />
+                  {typeof gpsCoords.accuracy === "number" && gpsCoords.accuracy > 100 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleUseGpsLocation()}
+                      className="text-[11px] font-black text-[#064e3b] underline hover:text-[#0a5c46] cursor-pointer"
+                    >
+                      Refine GPS
+                    </button>
+                  )}
                 </div>
               )}
 

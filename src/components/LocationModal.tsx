@@ -19,14 +19,15 @@ import {
   calculateGoogleRoute,
   fetchGooglePlaceSuggestions,
   getGooglePlaceDetails,
+  loadGoogleMapsSdk,
   reverseGeocodeWithGoogle,
   type PlaceSuggestion,
 } from "@/lib/googleMaps";
+import { searchLocalPuneSuggestions } from "@/lib/geocoding";
 import {
   findNearestKitchenAndAssign,
   matchAddressToKitchen,
   resolveAreaLabelFromGps,
-  searchLocationSuggestionsAction,
 } from "@/actions/kitchen";
 import { syncCartWithServer } from "@/actions/cart";
 
@@ -56,29 +57,64 @@ export function LocationModal({ isOpen: externalIsOpen, onClose: externalOnClose
     text: string;
   } | null>(null);
 
-  // Live Google Places Suggestion Dropdown
+  // Preload Google Maps SDK when modal opens
+  useEffect(() => {
+    if (isOpen) loadGoogleMapsSdk().catch(() => {});
+  }, [isOpen]);
+
+  // Live Location Suggestion Dropdown (0ms local matches + parallel Google Places)
   useEffect(() => {
     const q = searchQuery.trim();
     if (q.length < 2) {
       setSuggestions([]);
+      setLoadingSuggestions(false);
       return;
     }
 
+    const instantHits = searchLocalPuneSuggestions(q);
+    setSuggestions(instantHits);
+
+    const controller = new AbortController();
     let active = true;
     setLoadingSuggestions(true);
     const timer = setTimeout(async () => {
-      let hits = await fetchGooglePlaceSuggestions(q);
-      if (!hits || hits.length === 0) {
-        hits = await searchLocationSuggestionsAction(q);
+      try {
+        const [apiRes, googleHits] = await Promise.all([
+          fetch(`/api/places/suggest?q=${encodeURIComponent(q)}`, {
+            signal: controller.signal,
+          })
+            .then((r) => (r.ok ? r.json() : { suggestions: [] }))
+            .catch(() => ({ suggestions: [] })),
+          fetchGooglePlaceSuggestions(q).catch(() => [] as PlaceSuggestion[]),
+        ]);
+        if (!active) return;
+
+        const apiHits: PlaceSuggestion[] = Array.isArray(apiRes?.suggestions)
+          ? apiRes.suggestions
+          : [];
+        const merged: PlaceSuggestion[] = [];
+        for (const candidate of [...googleHits, ...apiHits, ...instantHits]) {
+          if (merged.length >= 6) break;
+          if (
+            !merged.some(
+              (m) =>
+                m.description.toLowerCase() === candidate.description.toLowerCase() ||
+                (m.mainText.toLowerCase() === candidate.mainText.toLowerCase() &&
+                  m.secondaryText.toLowerCase() === candidate.secondaryText.toLowerCase())
+            )
+          ) {
+            merged.push(candidate);
+          }
+        }
+        setSuggestions(merged);
+      } finally {
+        if (active) setLoadingSuggestions(false);
       }
-      if (active) {
-        setSuggestions(hits);
-        setLoadingSuggestions(false);
-      }
-    }, 220);
+    }, 140);
 
     return () => {
       active = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [searchQuery]);
@@ -373,16 +409,16 @@ export function LocationModal({ isOpen: externalIsOpen, onClose: externalOnClose
               </div>
 
               {(loadingSuggestions || suggestions.length > 0) && (
-                <div className="rounded-2xl border border-[#e6e2d8] bg-white shadow-lg overflow-hidden divide-y divide-gray-100 max-h-56 overflow-y-auto">
-                  {loadingSuggestions ? (
+                <div className="rounded-2xl border border-[#e6e2d8] bg-white shadow-lg overflow-hidden divide-y divide-gray-100 max-h-60 overflow-y-auto">
+                  {suggestions.length === 0 && loadingSuggestions ? (
                     <div className="p-3 text-xs text-[#52635c] flex items-center gap-2">
                       <RefreshCw className="size-3.5 animate-spin text-[#064e3b]" />
-                      <span>Searching Google Maps suggestions...</span>
+                      <span>Searching suggestions...</span>
                     </div>
                   ) : (
                     suggestions.map((item) => (
                       <button
-                        key={item.placeId}
+                        key={`${item.placeId}-${item.description}`}
                         type="button"
                         onClick={() => void handleSelectSuggestion(item)}
                         className="w-full px-3.5 py-2.5 text-left hover:bg-emerald-50/70 transition flex items-start gap-2.5 cursor-pointer"

@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MapPin, RefreshCw, Search, ShieldCheck, X } from "lucide-react";
 import {
   fetchGooglePlaceSuggestions,
+  loadGoogleMapsSdk,
   type PlaceSuggestion,
 } from "@/lib/googleMaps";
-import { searchLocationSuggestionsAction } from "@/actions/kitchen";
+import { searchLocalPuneSuggestions } from "@/lib/geocoding";
 
 interface AddressModulesInputProps {
   googleAddress: string;
@@ -19,7 +20,7 @@ interface AddressModulesInputProps {
 
 /**
  * Dual-module address entry:
- * 1) Google Address module powered by Google Places suggestions dropdown.
+ * 1) Google Address module powered by fast suggestion autocomplete dropdown.
  * 2) Exact Address module saved verbatim locally/on order without any Google processing.
  */
 export function AddressModulesInput({
@@ -34,9 +35,18 @@ export function AddressModulesInput({
   const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const isFocusedRef = useRef(false);
 
+  // Preload Google Maps SDK quietly so there is zero cold-start delay when typing
   useEffect(() => {
-    setQuery(googleAddress);
+    loadGoogleMapsSdk().catch(() => {});
+  }, []);
+
+  // Only sync external profile hydration into input when user isn't actively typing
+  useEffect(() => {
+    if (!isFocusedRef.current && googleAddress !== query) {
+      setQuery(googleAddress);
+    }
   }, [googleAddress]);
 
   useEffect(() => {
@@ -47,21 +57,54 @@ export function AddressModulesInput({
       return;
     }
 
+    // Immediate strict local matches (only if they match user's actual words)
+    const instantHits = searchLocalPuneSuggestions(trimmed);
+    setSuggestions(instantHits);
+
+    const controller = new AbortController();
     let active = true;
     setLoading(true);
+
     const timer = setTimeout(async () => {
-      let hits = await fetchGooglePlaceSuggestions(trimmed);
-      if (!hits || hits.length === 0) {
-        hits = await searchLocationSuggestionsAction(trimmed);
+      try {
+        const [apiRes, googleHits] = await Promise.all([
+          fetch(`/api/places/suggest?q=${encodeURIComponent(trimmed)}`, {
+            signal: controller.signal,
+          })
+            .then((r) => (r.ok ? r.json() : { suggestions: [] }))
+            .catch(() => ({ suggestions: [] })),
+          fetchGooglePlaceSuggestions(trimmed).catch(() => [] as PlaceSuggestion[]),
+        ]);
+
+        if (!active) return;
+
+        const apiHits: PlaceSuggestion[] = Array.isArray(apiRes?.suggestions)
+          ? apiRes.suggestions
+          : [];
+
+        const merged: PlaceSuggestion[] = [];
+        for (const candidate of [...googleHits, ...apiHits, ...instantHits]) {
+          if (merged.length >= 6) break;
+          if (
+            !merged.some(
+              (m) =>
+                m.description.toLowerCase() === candidate.description.toLowerCase() ||
+                (m.mainText.toLowerCase() === candidate.mainText.toLowerCase() &&
+                  m.secondaryText.toLowerCase() === candidate.secondaryText.toLowerCase())
+            )
+          ) {
+            merged.push(candidate);
+          }
+        }
+        setSuggestions(merged);
+      } finally {
+        if (active) setLoading(false);
       }
-      if (active) {
-        setSuggestions(hits);
-        setLoading(false);
-      }
-    }, 220);
+    }, 140);
 
     return () => {
       active = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [query, dropdownOpen]);
@@ -92,7 +135,14 @@ export function AddressModulesInput({
           <input
             type="text"
             value={query}
-            onFocus={() => setDropdownOpen(true)}
+            onFocus={() => {
+              isFocusedRef.current = true;
+              setDropdownOpen(true);
+            }}
+            onBlur={() => {
+              isFocusedRef.current = false;
+              setTimeout(() => setDropdownOpen(false), 180);
+            }}
             onChange={(e) => {
               const val = e.target.value;
               setQuery(val);
@@ -121,8 +171,8 @@ export function AddressModulesInput({
           )}
 
           {dropdownOpen && query.trim().length >= 2 && (loading || suggestions.length > 0) && (
-            <div className="absolute left-0 right-0 z-30 mt-1.5 rounded-2xl border border-[#e6e2d8] bg-white shadow-xl overflow-hidden divide-y divide-gray-100 max-h-56 overflow-y-auto">
-              {loading ? (
+            <div className="absolute left-0 right-0 z-30 mt-1.5 rounded-2xl border border-[#e6e2d8] bg-white shadow-xl overflow-hidden divide-y divide-gray-100 max-h-60 overflow-y-auto">
+              {suggestions.length === 0 && loading ? (
                 <div className="p-3 text-xs text-[#52635c] flex items-center gap-2">
                   <RefreshCw className="size-3.5 animate-spin text-[#064e3b]" />
                   <span>Loading suggestions...</span>
@@ -130,7 +180,7 @@ export function AddressModulesInput({
               ) : (
                 suggestions.map((item) => (
                   <button
-                    key={item.placeId}
+                    key={`${item.placeId}-${item.description}`}
                     type="button"
                     onMouseDown={(e) => {
                       e.preventDefault();
