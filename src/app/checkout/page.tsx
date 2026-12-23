@@ -7,7 +7,6 @@ import { motion } from "motion/react";
 import {
   MapPin,
   CreditCard,
-  Banknote,
   CheckCircle2,
   RefreshCw,
   AlertTriangle,
@@ -462,11 +461,6 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (pay === "cod") {
-      setError("Cash on Delivery (COD) is currently unavailable. Please choose UPI, Card, or Net Banking via Cashfree.");
-      return;
-    }
-
     if (!contactPhone.trim()) {
       setError("Please enter a valid 10-digit mobile number for the delivery partner.");
       return;
@@ -865,27 +859,6 @@ export default function CheckoutPage() {
                     </div>
                   </div>
                   <input type="radio" name="payment" checked={pay === "netbanking"} onChange={() => setPay("netbanking")} className="accent-[#064e3b]" />
-                </label>
-
-                {/* COD */}
-                <label
-                  onClick={() => setPay("cod")}
-                  className={`p-4 rounded-2xl border flex items-center justify-between cursor-pointer transition ${
-                    pay === "cod"
-                      ? "border-[#064e3b] bg-emerald-50/50 text-[#0d261e]"
-                      : "border-[#e6e2d8] hover:border-[#d4af37]"
-                  }`}
-                >
-                  <div className="flex items-center gap-3.5">
-                    <div className="size-11 rounded-xl bg-emerald-500/10 grid place-items-center text-[#064e3b]">
-                      <Banknote className="size-5" />
-                    </div>
-                    <div>
-                      <h4 className="font-extrabold text-sm text-[#0d261e]">Cash on Delivery</h4>
-                      <p className="text-xs text-[#52635c]">Pay cash upon doorstep arrival</p>
-                    </div>
-                  </div>
-                  <input type="radio" name="payment" checked={pay === "cod"} onChange={() => setPay("cod")} className="accent-[#064e3b]" />
                 </label>
               </div>
             </section>

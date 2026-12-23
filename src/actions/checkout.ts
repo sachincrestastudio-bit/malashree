@@ -39,8 +39,8 @@ export const placeOrder = async (
       return { success: false, error: "You must be logged in to place an order." };
     }
 
-    if (paymentMethod === "cod") {
-      return { success: false, error: "Cash on Delivery (COD) is not available. Please select UPI or Card." };
+    if (paymentMethod === "cod" || paymentMethod === "cash") {
+      return { success: false, error: "Cash on Delivery (COD) is not available. Please choose online payment." };
     }
 
     const { order, pidgeOrderId, pidgeError } = await CheckoutService.processCheckout(
