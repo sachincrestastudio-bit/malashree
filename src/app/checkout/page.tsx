@@ -19,18 +19,16 @@ import {
   ShieldCheck,
   Info,
   LocateFixed,
-  Search,
-  X,
 } from "lucide-react";
 import { Header } from "@/components/Header";
 import { BillSummaryDrawer } from "@/components/BillSummaryDrawer";
 import { DeliveryMap } from "@/components/DeliveryMap";
+import { AddressModulesInput } from "@/components/AddressModulesInput";
 import { useStore } from "@/lib/store";
 import { getAssignedKitchenDetails, findNearestKitchenAndAssign, resolveAreaLabelFromGps } from "@/actions/kitchen";
 import { requestGPSLocation } from "@/services/client/LocationService";
 import {
   calculateGoogleRoute,
-  fetchGooglePlaceSuggestions,
   getGooglePlaceDetails,
   reverseGeocodeWithGoogle,
   type PlaceSuggestion,
@@ -66,9 +64,6 @@ export default function CheckoutPage() {
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [gpsNote, setGpsNote] = useState<string | null>(null);
   const [roadDistanceKm, setRoadDistanceKm] = useState<number | null>(null);
-  const [placeQuery, setPlaceQuery] = useState("");
-  const [placeSuggestions, setPlaceSuggestions] = useState<PlaceSuggestion[]>([]);
-  const [loadingPlaces, setLoadingPlaces] = useState(false);
   const [selectedSuggestionPlaceId, setSelectedSuggestionPlaceId] = useState<string | null>(null);
   const hasRequestedGps = useRef(false);
   const addressTouched = useRef(false);
@@ -80,7 +75,8 @@ export default function CheckoutPage() {
   const [donePidgeId, setDonePidgeId] = useState<string | null>(null);
   const [showBillDrawer, setShowBillDrawer] = useState(false);
   const [settings, setSettings] = useState<any>(null);
-  const [deliveryAddress, setDeliveryAddress] = useState(profile?.address || "");
+  const [googleAddress, setGoogleAddress] = useState(profile?.googleAddress || "");
+  const [exactAddress, setExactAddress] = useState(profile?.exactAddress || profile?.address || "");
   const [contactPhone, setContactPhone] = useState(profile?.phone || "");
   const [specialInstructions, setSpecialInstructions] = useState("");
 
@@ -259,35 +255,11 @@ export default function CheckoutPage() {
   const total = Math.max(0, subtotal + packaging + delivery + platformFee + gst - discount);
   const coupon = cartTotals?.couponCode || null;
 
-  // Live Google Places Suggestion Dropdown on Checkout
-  useEffect(() => {
-    const q = placeQuery.trim();
-    if (q.length < 2) {
-      setPlaceSuggestions([]);
-      return;
-    }
-    let active = true;
-    setLoadingPlaces(true);
-    const timer = setTimeout(async () => {
-      const hits = await fetchGooglePlaceSuggestions(q);
-      if (active) {
-        setPlaceSuggestions(hits);
-        setLoadingPlaces(false);
-      }
-    }, 220);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [placeQuery]);
-
-  // Selection populates address text without altering locked GPS lat/lng
-  const handleSelectPlaceSuggestion = (item: PlaceSuggestion) => {
+  // Module 1 handler: stores selected Google suggestion without modifying Exact Address or GPS pin
+  const handleGoogleAddressModuleChange = (value: string, suggestion?: PlaceSuggestion) => {
     addressTouched.current = true;
-    setDeliveryAddress(item.description);
-    setPlaceQuery(item.mainText);
-    setPlaceSuggestions([]);
-    setSelectedSuggestionPlaceId(item.placeId);
+    setGoogleAddress(value);
+    setSelectedSuggestionPlaceId(suggestion?.placeId || null);
   };
 
   // Optional explicit override only if user chooses to relocate pin to the searched Google Place
@@ -348,13 +320,19 @@ export default function CheckoutPage() {
 
   // Hydrate saved profile address & phone cleanly once AuthSync resolves, without touching GPS coordinates
   useEffect(() => {
-    if (profile?.address && !addressTouched.current && !deliveryAddress.trim()) {
-      setDeliveryAddress(profile.address);
+    if (!addressTouched.current) {
+      if (profile?.googleAddress && !googleAddress.trim()) {
+        setGoogleAddress(profile.googleAddress);
+      }
+      const savedExact = profile?.exactAddress || profile?.address || "";
+      if (savedExact && !exactAddress.trim()) {
+        setExactAddress(savedExact);
+      }
     }
     if (profile?.phone && !phoneTouched.current && !contactPhone.trim()) {
       setContactPhone(profile.phone);
     }
-  }, [profile?.address, profile?.phone, deliveryAddress, contactPhone]);
+  }, [profile?.address, profile?.exactAddress, profile?.googleAddress, profile?.phone, googleAddress, exactAddress, contactPhone]);
 
   const handleUseGpsLocation = useCallback(async () => {
     setGpsLoading(true);
@@ -480,8 +458,8 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (!deliveryAddress.trim()) {
-      setError("Please enter your Flat / House No., Building & Street details.");
+    if (!exactAddress.trim() && !googleAddress.trim()) {
+      setError("Please enter your Exact Address or select a Google suggestion.");
       return;
     }
 
@@ -498,12 +476,16 @@ export default function CheckoutPage() {
     setLoading(true);
     setError(null);
 
-    const address = deliveryAddress.trim();
+    const exactClean = exactAddress.trim();
+    const googleClean = googleAddress.trim();
+    const address = [exactClean, googleClean].filter(Boolean).join(", ");
     const latestBranchId = useStore.getState().branchId;
     const deliveryPayload = {
       lat: gpsCoords.lat,
       lng: gpsCoords.lng,
       roadDistanceKm: effectiveDistanceKm,
+      exactAddress: exactClean || null,
+      googleAddress: googleClean || null,
       contactPhone: contactPhone.trim(),
       specialInstructions: specialInstructions.trim() || null,
     };
@@ -699,73 +681,17 @@ export default function CheckoutPage() {
                 </span>
               </div>
 
-              {/* Google Location Suggestion Dropdown */}
-              <div className="relative space-y-1.5">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-[#52635c] block">
-                  Search Landmark, Society, or Area (Google Suggestions)
-                </label>
-                <div className="relative">
-                  <Search className="size-4 text-[#d4af37] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={placeQuery}
-                    onChange={(e) => {
-                      setPlaceQuery(e.target.value);
-                      setSelectedSuggestionPlaceId(null);
-                    }}
-                    placeholder="Type society, street or landmark for suggestions..."
-                    className="w-full h-12 sm:h-11 pl-10 pr-10 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-base sm:text-xs font-semibold text-[#0d261e] focus:outline-none focus:border-[#064e3b] focus:bg-white transition"
-                  />
-                  {placeQuery && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlaceQuery("");
-                        setPlaceSuggestions([]);
-                        setSelectedSuggestionPlaceId(null);
-                      }}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#0d261e] cursor-pointer"
-                    >
-                      <X className="size-4" />
-                    </button>
-                  )}
-                </div>
-
-                {(loadingPlaces || placeSuggestions.length > 0) && (
-                  <div className="absolute left-0 right-0 z-30 mt-1 rounded-2xl border border-[#e6e2d8] bg-white shadow-xl overflow-hidden divide-y divide-gray-100 max-h-56 overflow-y-auto">
-                    {loadingPlaces ? (
-                      <div className="p-3 text-xs text-[#52635c] flex items-center gap-2">
-                        <RefreshCw className="size-3.5 animate-spin text-[#064e3b]" />
-                        <span>Loading Google Maps suggestions...</span>
-                      </div>
-                    ) : (
-                      placeSuggestions.map((item) => (
-                        <button
-                          key={item.placeId}
-                          type="button"
-                          onClick={() => handleSelectPlaceSuggestion(item)}
-                          className="w-full px-3.5 py-2.5 text-left hover:bg-emerald-50/70 transition flex items-start gap-2.5 cursor-pointer"
-                        >
-                          <MapPin className="size-4 text-[#064e3b] shrink-0 mt-0.5" />
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-[#0d261e] truncate">
-                              {item.mainText}
-                            </div>
-                            {item.secondaryText && (
-                              <div className="text-[11px] text-[#52635c] truncate">
-                                {item.secondaryText}
-                              </div>
-                            )}
-                          </div>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
-
-                {selectedSuggestionPlaceId && (
-                  <div className="flex items-center justify-between gap-2 text-[11px] bg-amber-50/80 border border-amber-200 rounded-xl px-3 py-1.5 text-[#0d261e]">
-                    <span>Address text filled (your GPS pin stays fixed).</span>
+              {/* Two Address Modules: 1) Google Suggestions, 2) Exact Location (No Google Processing) */}
+              <AddressModulesInput
+                googleAddress={googleAddress}
+                exactAddress={exactAddress}
+                onGoogleAddressChange={handleGoogleAddressModuleChange}
+                onExactAddressChange={(val) => {
+                  addressTouched.current = true;
+                  setExactAddress(val);
+                }}
+                optionalPinAction={
+                  selectedSuggestionPlaceId ? (
                     <button
                       type="button"
                       onClick={() => void handleUseSuggestedPlacePin()}
@@ -773,28 +699,9 @@ export default function CheckoutPage() {
                     >
                       Use pin from suggestion
                     </button>
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label className="text-[10px] font-bold uppercase tracking-wider text-[#52635c] block mb-1.5">
-                  Flat / House No., Building, Floor & Street *
-                </label>
-                <textarea
-                  rows={3}
-                  value={deliveryAddress}
-                  onChange={(e) => {
-                    addressTouched.current = true;
-                    setDeliveryAddress(e.target.value);
-                  }}
-                  placeholder="Enter Flat / House No., Wing, Building Name, Road & Landmark (GPS pin stays automatically locked)"
-                  className="w-full min-h-[116px] sm:min-h-[76px] px-4 py-3 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-base sm:text-xs font-semibold text-[#0d261e] leading-relaxed focus:outline-none focus:border-[#064e3b] focus:bg-white transition resize-none"
-                />
-                <p className="text-[11px] text-[#52635c] mt-1">
-                  Typing your flat or building name only helps the rider find your door — your GPS coordinates stay fixed to your actual location.
-                </p>
-              </div>
+                  ) : null
+                }
+              />
 
               {/* Automatic Mandatory GPS Lock Status */}
               {gpsLoading && (
@@ -872,7 +779,10 @@ export default function CheckoutPage() {
                       lat: gpsCoords.lat,
                       lng: gpsCoords.lng,
                       label: "Your GPS Pin",
-                      sublabel: gpsAreaLabel || deliveryAddress.trim() || "Doorstep Location",
+                      sublabel:
+                        gpsAreaLabel ||
+                        [exactAddress.trim(), googleAddress.trim()].filter(Boolean).join(", ") ||
+                        "Doorstep Location",
                     }}
                     onRouteInfo={(info) => {
                       if (info?.distanceKm && info.distanceKm !== roadDistanceKm) {

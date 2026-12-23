@@ -16,6 +16,8 @@ export interface CheckoutDeliveryDetails {
   lat?: number | null;
   lng?: number | null;
   roadDistanceKm?: number | null;
+  exactAddress?: string | null;
+  googleAddress?: string | null;
   contactPhone?: string | null;
   specialInstructions?: string | null;
   cashfreeOrderId?: string | null;
@@ -60,11 +62,15 @@ export class CheckoutService {
         ? deliveryDetails.lng
         : null;
 
-    if ((resolvedLat === null || resolvedLng === null) && addressString) {
-      const geo = await geocodePuneAddress(addressString);
-      if (geo) {
-        resolvedLat = geo.lat;
-        resolvedLng = geo.lng;
+    // Never pass exactAddress to geocoding if coordinates weren't supplied; only geocode googleAddress or addressString
+    if (resolvedLat === null || resolvedLng === null) {
+      const geoTarget = (deliveryDetails?.googleAddress || (!deliveryDetails?.exactAddress ? addressString : "") || "").trim();
+      if (geoTarget) {
+        const geo = await geocodePuneAddress(geoTarget);
+        if (geo) {
+          resolvedLat = geo.lat;
+          resolvedLng = geo.lng;
+        }
       }
     }
 
@@ -82,11 +88,13 @@ export class CheckoutService {
       throw new Error("No valid items in cart. Dishes may be unavailable.");
     }
 
-    // 4. Validate and structure full address without truncation
+    // 4. Validate and structure full address without truncation (preserving exact user-typed address verbatim)
     const addressSnapshot = AddressService.validateAndFormat(
       addressString,
       { lat: resolvedLat, lng: resolvedLng },
       deliveryDetails?.contactPhone,
+      deliveryDetails?.exactAddress,
+      deliveryDetails?.googleAddress,
     );
     if (!addressSnapshot) {
       throw new Error("Delivery address is missing or invalid.");

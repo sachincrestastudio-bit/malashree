@@ -47,6 +47,8 @@ function AuthSync() {
           name: user.name,
           phone: user.phone,
           address: user.address || "",
+          googleAddress: user.googleAddress || "",
+          exactAddress: user.exactAddress || "",
           branchId: latestState.branchId,
           email: user.email,
           role: user.role,

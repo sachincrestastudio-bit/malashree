@@ -16,6 +16,8 @@ export type Profile = {
   name: string;
   phone: string;
   address: string;
+  googleAddress?: string;
+  exactAddress?: string;
   branchId: string;
   email?: string;
   role?: string;

@@ -24,22 +24,34 @@ import {
   XCircle,
 } from "lucide-react";
 import { Header } from "@/components/Header";
+import { AddressModulesInput } from "@/components/AddressModulesInput";
 import { useStore } from "@/lib/store";
 import { logoutUser } from "@/actions/auth";
-import { getUserOrders } from "@/actions/user";
+import { getUserOrders, saveUserAddressAction } from "@/actions/user";
 import { cancelCustomerOrderAction } from "@/actions/checkout";
 import { findDish } from "@/lib/data";
 
 export default function ProfilePage() {
   const profile = useStore((s) => s.profile);
   const setProfile = useStore((s) => s.setProfile);
+  const updateProfile = useStore((s) => s.updateProfile);
   const favorites = useStore((s) => s.favorites);
   const [activeTab, setActiveTab] = useState<"orders" | "addresses" | "favorites">("orders");
   const [orders, setOrders] = useState<any[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [cancellingOrderNum, setCancellingOrderNum] = useState<string | null>(null);
+  const [addrGoogle, setAddrGoogle] = useState(profile?.googleAddress || "");
+  const [addrExact, setAddrExact] = useState(profile?.exactAddress || profile?.address || "");
+  const [savingAddress, setSavingAddress] = useState(false);
+  const [addrNotice, setAddrNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const favDishes = favorites.map((id) => findDish(id)).filter(Boolean);
+
+  useEffect(() => {
+    if (profile?.googleAddress && !addrGoogle) setAddrGoogle(profile.googleAddress);
+    const savedExact = profile?.exactAddress || profile?.address || "";
+    if (savedExact && !addrExact) setAddrExact(savedExact);
+  }, [profile?.googleAddress, profile?.exactAddress, profile?.address, addrGoogle, addrExact]);
 
   useEffect(() => {
     let mounted = true;
@@ -66,6 +78,34 @@ export default function ProfilePage() {
     await logoutUser();
     setProfile(null);
     window.location.href = "/";
+  };
+
+  const handleSaveAddress = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAddrNotice(null);
+    if (!addrExact.trim()) {
+      setAddrNotice({ type: "error", text: "Please enter your exact address before saving." });
+      return;
+    }
+
+    setSavingAddress(true);
+    const res: any = await saveUserAddressAction({
+      googleAddress: addrGoogle.trim(),
+      exactAddress: addrExact.trim(),
+    });
+    setSavingAddress(false);
+
+    if (!res?.success) {
+      setAddrNotice({ type: "error", text: res?.error || "Failed to save address." });
+      return;
+    }
+
+    updateProfile({
+      address: res.address,
+      exactAddress: res.exactAddress,
+      googleAddress: res.googleAddress,
+    });
+    setAddrNotice({ type: "success", text: "Address saved cleanly!" });
   };
 
   const handleQuickCancelOrder = async (orderNumber: string) => {
@@ -442,7 +482,7 @@ export default function ProfilePage() {
 
         {/* TAB 3: Saved Addresses */}
         {activeTab === "addresses" && (
-          <div className="space-y-3">
+          <div className="space-y-4">
             <div className="bg-white rounded-3xl p-5 border border-[#e6e2d8] shadow-2xs space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-black uppercase text-[#52635c] flex items-center gap-1">
@@ -452,11 +492,63 @@ export default function ProfilePage() {
                   DEFAULT
                 </span>
               </div>
-              <p className="text-sm font-extrabold text-[#0d261e]">
-                {profile?.address || "Flat 402, Green Acres, Pimple Saudagar, Pune"}
-              </p>
+              {profile?.exactAddress ? (
+                <div className="space-y-1">
+                  <p className="text-sm font-extrabold text-[#0d261e]">{profile.exactAddress}</p>
+                  {profile.googleAddress && (
+                    <p className="text-xs font-semibold text-[#064e3b]">
+                      Google Area: {profile.googleAddress}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm font-extrabold text-[#0d261e]">
+                  {profile?.address || "No saved address yet"}
+                </p>
+              )}
               <p className="text-xs text-[#52635c]">Phone: +91 {profile?.phone || "9876543210"}</p>
             </div>
+
+            {profile && (
+              <form
+                onSubmit={handleSaveAddress}
+                className="bg-white rounded-3xl p-5 sm:p-6 border border-[#e6e2d8] shadow-2xs space-y-4"
+              >
+                <div>
+                  <h3 className="text-sm font-black text-[#0d261e]">Add / Update Delivery Address</h3>
+                  <p className="text-[11px] text-[#52635c]">
+                    Select your Google area suggestion and enter your exact doorstep location separately.
+                  </p>
+                </div>
+
+                {addrNotice && (
+                  <div
+                    className={`p-3 rounded-xl border text-xs font-bold ${
+                      addrNotice.type === "success"
+                        ? "bg-emerald-50 border-emerald-200 text-[#064e3b]"
+                        : "bg-rose-50 border-rose-200 text-rose-800"
+                    }`}
+                  >
+                    {addrNotice.text}
+                  </div>
+                )}
+
+                <AddressModulesInput
+                  googleAddress={addrGoogle}
+                  exactAddress={addrExact}
+                  onGoogleAddressChange={(val) => setAddrGoogle(val)}
+                  onExactAddressChange={(val) => setAddrExact(val)}
+                />
+
+                <button
+                  type="submit"
+                  disabled={savingAddress}
+                  className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#064e3b] text-[#d4af37] font-black text-xs uppercase tracking-wider hover:bg-[#0a5c46] transition shadow-xs border border-[#d4af37]/30 cursor-pointer disabled:opacity-50"
+                >
+                  {savingAddress ? "Saving..." : "Save Address"}
+                </button>
+              </form>
+            )}
           </div>
         )}
       </main>

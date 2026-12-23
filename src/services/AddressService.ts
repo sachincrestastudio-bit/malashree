@@ -7,12 +7,21 @@ export class AddressService {
     addressString: string | undefined | null,
     coords?: { lat?: number | null; lng?: number | null },
     contactPhone?: string | null,
+    exactAddressOverride?: string | null,
+    googleAddress?: string | null,
   ) {
-    if (!addressString || addressString.trim() === "") {
+    const rawExact = (exactAddressOverride || "").trim();
+    const rawGoogle = (googleAddress || "").trim();
+    const combinedRaw =
+      rawExact || rawGoogle
+        ? [rawExact, rawGoogle].filter(Boolean).join(", ")
+        : (addressString || "").trim();
+
+    if (!combinedRaw) {
       return null;
     }
 
-    const fullAddress = addressString.trim();
+    const fullAddress = combinedRaw;
 
     // Extract 6-digit Indian pincode if present anywhere in the address
     const pinMatch = fullAddress.match(/\b(\d{6})\b/);
@@ -37,14 +46,14 @@ export class AddressService {
 
     const state = hasMaharashtra ? "Maharashtra" : "Maharashtra";
 
-    // Preserve the entire street/building/locality details (everything before trailing city/state/country)
+    // Preserve the exact user-entered street verbatim when provided
     const streetParts = parts.filter(
       (p) => !/^(maharashtra|mh|india)$/i.test(p)
     );
     if (streetParts.length > 1 && /^(pune|pune city)$/i.test(streetParts[streetParts.length - 1])) {
       streetParts.pop();
     }
-    const street = streetParts.length > 0 ? streetParts.join(", ") : fullAddress;
+    const street = rawExact || (streetParts.length > 0 ? streetParts.join(", ") : fullAddress);
 
     return {
       label: "home",

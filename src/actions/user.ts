@@ -26,6 +26,8 @@ export const getCurrentUser = async () => {
       email: user.email,
       phone: user.phone || "",
       address: user.address || "",
+      googleAddress: user.googleAddress || "",
+      exactAddress: user.exactAddress || "",
       role: user.role,
       assignedKitchen: user.assignedKitchen ? user.assignedKitchen.toString() : null,
       joinedDate: user.createdAt ? new Date(user.createdAt).toLocaleDateString("en-IN") : "-",
@@ -93,5 +95,45 @@ export const getUserOrders = async () => {
     }
     console.error("getUserOrders Error:", err);
     return [];
+  }
+};
+
+/**
+ * Saves the customer's dual-module address (Google suggestion + exact user-typed address)
+ * directly to their User profile without passing exactAddress through Google APIs.
+ */
+export const saveUserAddressAction = async (input: {
+  googleAddress?: string;
+  exactAddress: string;
+}) => {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return { success: false, error: "Please log in to save an address." };
+    }
+
+    const exact = (input.exactAddress || "").trim();
+    const google = (input.googleAddress || "").trim();
+    if (!exact) {
+      return { success: false, error: "Please enter your exact address." };
+    }
+
+    const combined = [exact, google].filter(Boolean).join(", ");
+    await connectToDatabase();
+    await User.findByIdAndUpdate(user.id, {
+      address: combined,
+      exactAddress: exact,
+      googleAddress: google,
+    });
+
+    return {
+      success: true,
+      address: combined,
+      exactAddress: exact,
+      googleAddress: google,
+    };
+  } catch (err: any) {
+    console.error("saveUserAddressAction error:", err);
+    return { success: false, error: err?.message || "Failed to save address." };
   }
 };
