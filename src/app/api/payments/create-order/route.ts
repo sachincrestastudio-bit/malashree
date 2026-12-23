@@ -16,6 +16,9 @@ export async function POST(req: Request) {
       preferredBranchIdentifier,
       items,
       deliveryFee,
+      customerLat,
+      customerLng,
+      roadDistanceKm,
       gateway,
       couponCode,
       customerPhone,
@@ -50,11 +53,16 @@ export async function POST(req: Request) {
       // Allow fallback if stock validation schema uses menuItemId or dishId interchangeably
     }
 
-    // 2. Calculate authoritative grand total from CartService
+    // 2. Calculate authoritative grand total from CartService (with ₹30/km delivery pricing)
     const { totals, validCartItems } = await CartService.calculateCart(
       kitchenId,
       normalizedItems,
       couponCode || null,
+      {
+        customerLat: typeof customerLat === "number" ? customerLat : null,
+        customerLng: typeof customerLng === "number" ? customerLng : null,
+        roadDistanceKm: typeof roadDistanceKm === "number" ? roadDistanceKm : null,
+      },
     );
 
     if (!validCartItems || validCartItems.length === 0) {

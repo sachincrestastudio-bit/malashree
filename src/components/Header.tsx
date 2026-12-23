@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useMemo, useEffect, useState } from "react";
 import { requestGPSLocation } from "@/services/client/LocationService";
+import { reverseGeocodeWithGoogle } from "@/lib/googleMaps";
 import {
   findNearestKitchenAndAssign,
   getAssignedKitchenDetails,
@@ -74,10 +75,12 @@ export function Header() {
 
       requestGPSLocation()
         .then(async (coords) => {
-          const [res, areaLabel] = await Promise.all([
+          const [res, googleLabel] = await Promise.all([
             findNearestKitchenAndAssign(coords.latitude, coords.longitude),
-            resolveAreaLabelFromGps(coords.latitude, coords.longitude),
+            reverseGeocodeWithGoogle(coords.latitude, coords.longitude),
           ]);
+          const areaLabel =
+            googleLabel || (await resolveAreaLabelFromGps(coords.latitude, coords.longitude));
           applyMatch(res, coords.latitude, coords.longitude, areaLabel || res?.nearestKitchen?.area);
         })
         .catch(async () => {

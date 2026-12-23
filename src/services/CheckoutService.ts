@@ -15,6 +15,7 @@ import { geocodePuneAddress } from "../lib/geocoding";
 export interface CheckoutDeliveryDetails {
   lat?: number | null;
   lng?: number | null;
+  roadDistanceKm?: number | null;
   contactPhone?: string | null;
   specialInstructions?: string | null;
   cashfreeOrderId?: string | null;
@@ -45,20 +46,11 @@ export class CheckoutService {
       throw new Error("Kitchen not found.");
     }
 
-    // 2. Validate Cart and Prices server-side
+    // 2. Validate Cart and Resolve dropoff coordinates first so ₹30/km delivery pricing is authoritative
     if (cartItems.length === 0) {
       throw new Error("Cart is empty.");
     }
-    const { totals, validCartItems } = await CartService.calculateCart(
-      kitchenId,
-      cartItems,
-      couponCode,
-    );
-    if (validCartItems.length === 0) {
-      throw new Error("No valid items in cart. Dishes may be unavailable.");
-    }
 
-    // 3. Resolve dropoff coordinates if not supplied from client GPS/LocationModal
     let resolvedLat =
       typeof deliveryDetails?.lat === "number" && !Number.isNaN(deliveryDetails.lat)
         ? deliveryDetails.lat
@@ -74,6 +66,20 @@ export class CheckoutService {
         resolvedLat = geo.lat;
         resolvedLng = geo.lng;
       }
+    }
+
+    const { totals, validCartItems } = await CartService.calculateCart(
+      kitchenId,
+      cartItems,
+      couponCode,
+      {
+        customerLat: resolvedLat,
+        customerLng: resolvedLng,
+        roadDistanceKm: deliveryDetails?.roadDistanceKm,
+      },
+    );
+    if (validCartItems.length === 0) {
+      throw new Error("No valid items in cart. Dishes may be unavailable.");
     }
 
     // 4. Validate and structure full address without truncation
@@ -135,6 +141,7 @@ export class CheckoutService {
       items: orderItemsSnapshot,
       subtotal: totals.subtotal,
       deliveryFee: totals.deliveryFee,
+      deliveryDistance: totals.distanceKm ?? undefined,
       tax: totals.tax,
       discount: totals.discount,
       grandTotal: totals.grandTotal,

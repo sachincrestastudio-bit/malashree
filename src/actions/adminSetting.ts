@@ -20,8 +20,9 @@ export const getSystemSettings = async () => {
           taxPercentage: 5,
           packagingCharge: 15,
           platformFee: 5,
-          defaultDeliveryFee: 34,
-          freeDeliveryThreshold: 500,
+          deliveryFeePerKm: 30,
+          defaultDeliveryFee: 30,
+          freeDeliveryThreshold: 0,
           maxDeliveryRadiusKm: 10,
           autoAssignDrivers: true,
           pidgeIntegrationActive: true,
@@ -56,6 +57,7 @@ export const updateSystemSettings = async (data: {
   taxPercentage?: number;
   packagingCharge?: number;
   platformFee?: number;
+  deliveryFeePerKm?: number;
   defaultDeliveryFee?: number;
   freeDeliveryThreshold?: number;
   maxDeliveryRadiusKm?: number;

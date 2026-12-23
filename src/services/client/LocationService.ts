@@ -1,7 +1,10 @@
+import { getGoogleGeolocationFix } from "@/lib/googleMaps";
+
 export interface LocationResult {
   latitude: number;
   longitude: number;
   accuracy?: number;
+  source?: "gps" | "google_geolocation";
 }
 
 export interface GPSError extends Error {
@@ -15,8 +18,8 @@ export interface GPSOptions {
 }
 
 /**
- * Acquires the highest-accuracy GPS coordinates available by sampling `watchPosition`
- * briefly rather than stopping on the first coarse network/IP reading.
+ * Acquires the highest-accuracy location using high-accuracy `watchPosition` GPS
+ * combined with Google Geolocation API refinement/fallback when GPS is unavailable or coarse.
  */
 export const requestGPSLocation = async (options: GPSOptions = {}): Promise<LocationResult> => {
   const {
@@ -25,7 +28,7 @@ export const requestGPSLocation = async (options: GPSOptions = {}): Promise<Loca
     timeoutMs = 12000,
   } = options;
 
-  return new Promise((resolve, reject) => {
+  const nativePromise = new Promise<LocationResult>((resolve, reject) => {
     if (typeof window === "undefined" || !navigator.geolocation) {
       const err: GPSError = new Error("Browser does not support GPS.");
       err.code = 2;
@@ -92,19 +95,18 @@ export const requestGPSLocation = async (options: GPSOptions = {}): Promise<Loca
           latitude: lat,
           longitude: lng,
           accuracy: Math.round(acc),
+          source: "gps",
         };
 
         if (!bestFix || acc < (bestFix.accuracy ?? 9999)) {
           bestFix = candidate;
         }
 
-        // Resolve right away once GPS reaches tight accuracy
         if (acc <= targetAccuracyMeters) {
           finishSuccess(bestFix);
           return;
         }
 
-        // Otherwise wait briefly after the first fix to see if GPS refines further
         if (!settleTimer) {
           settleTimer = setTimeout(() => {
             if (bestFix) finishSuccess(bestFix);
@@ -119,4 +121,27 @@ export const requestGPSLocation = async (options: GPSOptions = {}): Promise<Loca
       { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 0 },
     );
   });
+
+  try {
+    const gpsFix = await nativePromise;
+    // Compare with Google Geolocation API only when device fix is coarse (> 200m)
+    if (typeof gpsFix.accuracy === "number" && gpsFix.accuracy > 200) {
+      const googleFix = await getGoogleGeolocationFix();
+      if (
+        googleFix &&
+        typeof googleFix.accuracy === "number" &&
+        googleFix.accuracy < gpsFix.accuracy
+      ) {
+        return { ...googleFix, source: "google_geolocation" };
+      }
+    }
+    return gpsFix;
+  } catch (err) {
+    // Fallback to Google Geolocation API if browser geolocation failed/denied
+    const googleFix = await getGoogleGeolocationFix();
+    if (googleFix) {
+      return { ...googleFix, source: "google_geolocation" };
+    }
+    throw err;
+  }
 };

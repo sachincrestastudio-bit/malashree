@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { DeliveryMap } from "@/components/DeliveryMap";
 import { updateOrderStatus, updateDriverGps } from "@/actions/delivery/orders";
+import { getGoogleGeolocationFix } from "@/lib/googleMaps";
 
 interface DeliveryOrderDetailClientProps {
   order: any;
@@ -44,14 +45,22 @@ export function DeliveryOrderDetailClient({ order, driverId }: DeliveryOrderDeta
 
     setTrackingGps(true);
 
-    // Initial position lookup
+    // Initial position lookup (with Google Geolocation fallback)
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         setDriverGps(coords);
         updateDriverGps(driverId, coords.lat, coords.lng);
       },
-      (err) => console.log("Initial driver GPS error:", err),
+      async (err) => {
+        console.log("Initial driver GPS error:", err);
+        const googleFix = await getGoogleGeolocationFix();
+        if (googleFix) {
+          const coords = { lat: googleFix.latitude, lng: googleFix.longitude };
+          setDriverGps(coords);
+          updateDriverGps(driverId, coords.lat, coords.lng);
+        }
+      },
       { enableHighAccuracy: true }
     );
 

@@ -468,9 +468,22 @@ export default function OrderTrackingClient({ initialData, orderId }: OrderTrack
                   <span>Rider Live GPS</span>
                 </span>
               )}
+              <a
+                href={
+                  driverCoords
+                    ? `https://www.google.com/maps/dir/?api=1&origin=${driverCoords.lat},${driverCoords.lng}&destination=${customerCoords.lat},${customerCoords.lng}&travelmode=driving`
+                    : `https://www.google.com/maps/dir/?api=1&origin=${kitchenCoords.lat},${kitchenCoords.lng}&destination=${customerCoords.lat},${customerCoords.lng}&travelmode=driving`
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[#064e3b] font-bold underline hover:text-[#0a5c46]"
+              >
+                <span>Track in Google Maps</span>
+                <ExternalLink className="size-3" />
+              </a>
             </div>
             <span className="font-bold text-[#064e3b]">
-              Road Distance: {roadMetrics?.distanceKm ?? distanceKm} km
+              Google Route: {roadMetrics?.distanceKm ?? distanceKm} km
               {roadMetrics?.durationMin ? ` · ~${roadMetrics.durationMin} min` : ""}
             </span>
           </div>

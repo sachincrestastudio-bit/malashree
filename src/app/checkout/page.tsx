@@ -19,16 +19,27 @@ import {
   ShieldCheck,
   Info,
   LocateFixed,
+  Search,
+  X,
 } from "lucide-react";
 import { Header } from "@/components/Header";
 import { BillSummaryDrawer } from "@/components/BillSummaryDrawer";
+import { DeliveryMap } from "@/components/DeliveryMap";
 import { useStore } from "@/lib/store";
 import { getAssignedKitchenDetails, findNearestKitchenAndAssign, resolveAreaLabelFromGps } from "@/actions/kitchen";
 import { requestGPSLocation } from "@/services/client/LocationService";
+import {
+  calculateGoogleRoute,
+  fetchGooglePlaceSuggestions,
+  getGooglePlaceDetails,
+  reverseGeocodeWithGoogle,
+  type PlaceSuggestion,
+} from "@/lib/googleMaps";
 import { getKitchenMenu } from "@/actions/menu";
 import { syncCartWithServer, getCartDishDetails } from "@/actions/cart";
 import { placeOrder } from "@/actions/checkout";
 import { getSystemSettings } from "@/actions/adminSetting";
+import { calculateDistanceDeliveryFee } from "@/services/PricingService";
 
 export default function CheckoutPage() {
   const cart = useStore((s) => s.cart);
@@ -54,6 +65,11 @@ export default function CheckoutPage() {
   const [gpsAreaLabel, setGpsAreaLabel] = useState<string | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [gpsNote, setGpsNote] = useState<string | null>(null);
+  const [roadDistanceKm, setRoadDistanceKm] = useState<number | null>(null);
+  const [placeQuery, setPlaceQuery] = useState("");
+  const [placeSuggestions, setPlaceSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [loadingPlaces, setLoadingPlaces] = useState(false);
+  const [selectedSuggestionPlaceId, setSelectedSuggestionPlaceId] = useState<string | null>(null);
   const hasRequestedGps = useRef(false);
   const addressTouched = useRef(false);
   const phoneTouched = useRef(false);
@@ -231,15 +247,104 @@ export default function CheckoutPage() {
   const taxRate = settings?.taxPercentage ?? 5;
   const packaging = settings?.packagingCharge ?? 15;
   const platformFee = settings?.platformFee ?? 5.0;
-  const defaultDelivery = settings?.defaultDeliveryFee ?? 34;
-  const freeThreshold = settings?.freeDeliveryThreshold ?? 500;
+  const perKmRate = settings?.deliveryFeePerKm ?? 30;
+  const effectiveDistanceKm = roadDistanceKm ?? userLocation?.distanceKm ?? 1.0;
 
   const subtotal = cartTotals?.subtotal ?? localSubtotal;
   const discount = cartTotals?.discount ?? 0;
-  const delivery = cartTotals?.deliveryFee ?? (localSubtotal >= freeThreshold || localSubtotal === 0 ? 0 : defaultDelivery);
+  const delivery =
+    cartTotals?.deliveryFee ??
+    (localSubtotal === 0 ? 0 : calculateDistanceDeliveryFee(effectiveDistanceKm, perKmRate, perKmRate));
   const gst = cartTotals?.tax ?? parseFloat(((localSubtotal * taxRate) / 100).toFixed(2));
   const total = Math.max(0, subtotal + packaging + delivery + platformFee + gst - discount);
   const coupon = cartTotals?.couponCode || null;
+
+  // Live Google Places Suggestion Dropdown on Checkout
+  useEffect(() => {
+    const q = placeQuery.trim();
+    if (q.length < 2) {
+      setPlaceSuggestions([]);
+      return;
+    }
+    let active = true;
+    setLoadingPlaces(true);
+    const timer = setTimeout(async () => {
+      const hits = await fetchGooglePlaceSuggestions(q);
+      if (active) {
+        setPlaceSuggestions(hits);
+        setLoadingPlaces(false);
+      }
+    }, 220);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [placeQuery]);
+
+  // Selection populates address text without altering locked GPS lat/lng
+  const handleSelectPlaceSuggestion = (item: PlaceSuggestion) => {
+    addressTouched.current = true;
+    setDeliveryAddress(item.description);
+    setPlaceQuery(item.mainText);
+    setPlaceSuggestions([]);
+    setSelectedSuggestionPlaceId(item.placeId);
+  };
+
+  // Optional explicit override only if user chooses to relocate pin to the searched Google Place
+  const handleUseSuggestedPlacePin = async () => {
+    if (!selectedSuggestionPlaceId) return;
+    const details = await getGooglePlaceDetails(selectedSuggestionPlaceId);
+    if (!details) return;
+
+    setGpsCoords({ lat: details.lat, lng: details.lng, accuracy: 15 });
+    setGpsReady(true);
+    setGpsAreaLabel(details.name || details.formattedAddress);
+
+    const res = await findNearestKitchenAndAssign(details.lat, details.lng);
+    if (res?.success && res?.nearestKitchen) {
+      const nk = res.nearestKitchen;
+      const code = nk.code || nk.id;
+      let distKm = nk.distanceKm;
+      let etaMin = nk.etaMin;
+
+      if (typeof nk.latitude === "number" && typeof nk.longitude === "number") {
+        const route = await calculateGoogleRoute(
+          { lat: nk.latitude, lng: nk.longitude },
+          { lat: details.lat, lng: details.lng }
+        );
+        if (route) {
+          distKm = route.distanceKm;
+          etaMin = Math.max(18, route.durationMin + 15);
+        }
+      }
+
+      setRoadDistanceKm(distKm);
+      resolveLocation(code);
+      setUserLocation({
+        lat: details.lat,
+        lng: details.lng,
+        distanceKm: distKm,
+        etaMin,
+        kitchenName: nk.name,
+        kitchenId: nk.id,
+        branchCode: nk.code,
+        isOutsideDeliveryArea: Boolean(res.isOutsideDeliveryArea),
+        label: details.name || nk.area,
+      });
+      setKitchenDetails({
+        _id: nk.id,
+        name: nk.name,
+        code: nk.code,
+        area: nk.area,
+        address: nk.address,
+        location:
+          typeof nk.latitude === "number" && typeof nk.longitude === "number"
+            ? { coordinates: [nk.longitude, nk.latitude] }
+            : undefined,
+      });
+    }
+    setSelectedSuggestionPlaceId(null);
+  };
 
   // Hydrate saved profile address & phone cleanly once AuthSync resolves, without touching GPS coordinates
   useEffect(() => {
@@ -268,12 +373,27 @@ export default function CheckoutPage() {
       if (res?.success && res?.nearestKitchen) {
         const nk = res.nearestKitchen;
         const code = nk.code || nk.id;
+
+        let finalDistanceKm = nk.distanceKm;
+        let finalEtaMin = nk.etaMin;
+        if (typeof nk.latitude === "number" && typeof nk.longitude === "number") {
+          const googleRoute = await calculateGoogleRoute(
+            { lat: nk.latitude, lng: nk.longitude },
+            { lat: coords.latitude, lng: coords.longitude }
+          );
+          if (googleRoute) {
+            finalDistanceKm = googleRoute.distanceKm;
+            finalEtaMin = Math.max(18, googleRoute.durationMin + 15);
+          }
+        }
+
+        setRoadDistanceKm(finalDistanceKm);
         resolveLocation(code);
         setUserLocation({
           lat: coords.latitude,
           lng: coords.longitude,
-          distanceKm: nk.distanceKm,
-          etaMin: nk.etaMin,
+          distanceKm: finalDistanceKm,
+          etaMin: finalEtaMin,
           kitchenName: nk.name,
           kitchenId: nk.id,
           branchCode: nk.code,
@@ -286,6 +406,10 @@ export default function CheckoutPage() {
           code: nk.code,
           area: nk.area,
           address: nk.address,
+          location:
+            typeof nk.latitude === "number" && typeof nk.longitude === "number"
+              ? { coordinates: [nk.longitude, nk.latitude] }
+              : undefined,
         });
         setGpsReady(true);
         const accLabel = coords.accuracy ? ` (±${coords.accuracy}m)` : "";
@@ -293,8 +417,9 @@ export default function CheckoutPage() {
           `GPS locked${accLabel}: ${coords.latitude.toFixed(6)}, ${coords.longitude.toFixed(6)} · Matched branch: ${nk.name}`,
         );
 
-        // Background reverse geocode for display label only; never modifies GPS coordinates or typed address
-        resolveAreaLabelFromGps(coords.latitude, coords.longitude)
+        // Background Google Maps reverse geocode (server fallback if unavailable) for display label only
+        reverseGeocodeWithGoogle(coords.latitude, coords.longitude)
+          .then((googleLabel) => googleLabel || resolveAreaLabelFromGps(coords.latitude, coords.longitude))
           .then((areaLabel) => {
             if (areaLabel) {
               setGpsAreaLabel(areaLabel);
@@ -306,10 +431,14 @@ export default function CheckoutPage() {
           })
           .catch(() => {});
 
-        // Re-sync cart pricing if branch changed
+        // Re-sync cart pricing with exact distance (₹30/km)
         const currentCart = useStore.getState().cart;
         if (currentCart.length > 0) {
-          syncCartWithServer(currentCart)
+          syncCartWithServer(currentCart, useStore.getState().cartTotals?.couponCode || null, {
+            customerLat: coords.latitude,
+            customerLng: coords.longitude,
+            roadDistanceKm: finalDistanceKm,
+          })
             .then((synced) => {
               if (synced?.totals) useStore.getState().setCartTotals(synced.totals);
             })
@@ -374,6 +503,7 @@ export default function CheckoutPage() {
     const deliveryPayload = {
       lat: gpsCoords.lat,
       lng: gpsCoords.lng,
+      roadDistanceKm: effectiveDistanceKm,
       contactPhone: contactPhone.trim(),
       specialInstructions: specialInstructions.trim() || null,
     };
@@ -387,6 +517,9 @@ export default function CheckoutPage() {
           preferredBranchIdentifier: latestBranchId,
           items: cart,
           deliveryFee: delivery,
+          customerLat: gpsCoords.lat,
+          customerLng: gpsCoords.lng,
+          roadDistanceKm: effectiveDistanceKm,
           gateway: "cashfree",
           couponCode: coupon,
           customerPhone: contactPhone.trim(),
@@ -566,6 +699,84 @@ export default function CheckoutPage() {
                 </span>
               </div>
 
+              {/* Google Location Suggestion Dropdown */}
+              <div className="relative space-y-1.5">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-[#52635c] block">
+                  Search Landmark, Society, or Area (Google Suggestions)
+                </label>
+                <div className="relative">
+                  <Search className="size-4 text-[#d4af37] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={placeQuery}
+                    onChange={(e) => {
+                      setPlaceQuery(e.target.value);
+                      setSelectedSuggestionPlaceId(null);
+                    }}
+                    placeholder="Type society, street or landmark for suggestions..."
+                    className="w-full h-12 sm:h-11 pl-10 pr-10 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-base sm:text-xs font-semibold text-[#0d261e] focus:outline-none focus:border-[#064e3b] focus:bg-white transition"
+                  />
+                  {placeQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlaceQuery("");
+                        setPlaceSuggestions([]);
+                        setSelectedSuggestionPlaceId(null);
+                      }}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#0d261e] cursor-pointer"
+                    >
+                      <X className="size-4" />
+                    </button>
+                  )}
+                </div>
+
+                {(loadingPlaces || placeSuggestions.length > 0) && (
+                  <div className="absolute left-0 right-0 z-30 mt-1 rounded-2xl border border-[#e6e2d8] bg-white shadow-xl overflow-hidden divide-y divide-gray-100 max-h-56 overflow-y-auto">
+                    {loadingPlaces ? (
+                      <div className="p-3 text-xs text-[#52635c] flex items-center gap-2">
+                        <RefreshCw className="size-3.5 animate-spin text-[#064e3b]" />
+                        <span>Loading Google Maps suggestions...</span>
+                      </div>
+                    ) : (
+                      placeSuggestions.map((item) => (
+                        <button
+                          key={item.placeId}
+                          type="button"
+                          onClick={() => handleSelectPlaceSuggestion(item)}
+                          className="w-full px-3.5 py-2.5 text-left hover:bg-emerald-50/70 transition flex items-start gap-2.5 cursor-pointer"
+                        >
+                          <MapPin className="size-4 text-[#064e3b] shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[#0d261e] truncate">
+                              {item.mainText}
+                            </div>
+                            {item.secondaryText && (
+                              <div className="text-[11px] text-[#52635c] truncate">
+                                {item.secondaryText}
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {selectedSuggestionPlaceId && (
+                  <div className="flex items-center justify-between gap-2 text-[11px] bg-amber-50/80 border border-amber-200 rounded-xl px-3 py-1.5 text-[#0d261e]">
+                    <span>Address text filled (your GPS pin stays fixed).</span>
+                    <button
+                      type="button"
+                      onClick={() => void handleUseSuggestedPlacePin()}
+                      className="font-black text-[#064e3b] underline cursor-pointer shrink-0"
+                    >
+                      Use pin from suggestion
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label className="text-[10px] font-bold uppercase tracking-wider text-[#52635c] block mb-1.5">
                   Flat / House No., Building, Floor & Street *
@@ -611,28 +822,75 @@ export default function CheckoutPage() {
               )}
 
               {gpsReady && gpsCoords && (
-                <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <div className="space-y-0.5">
-                    <div className="font-black text-[#064e3b] flex items-center gap-1.5">
-                      <CheckCircle2 className="size-3.5 shrink-0" />
-                      <span>
-                        GPS Pin Locked{gpsCoords.accuracy ? ` (±${gpsCoords.accuracy}m)` : ""}
-                        {gpsAreaLabel ? ` · ${gpsAreaLabel}` : ""}
-                      </span>
+                <div className="space-y-2.5">
+                  <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="space-y-0.5">
+                      <div className="font-black text-[#064e3b] flex items-center gap-1.5">
+                        <CheckCircle2 className="size-3.5 shrink-0" />
+                        <span>
+                          GPS Pin Locked{gpsCoords.accuracy ? ` (±${gpsCoords.accuracy}m)` : ""}
+                          {gpsAreaLabel ? ` · ${gpsAreaLabel}` : ""}
+                        </span>
+                      </div>
+                      <p className="font-mono text-[10px] text-[#52635c]">
+                        Exact Drop Coordinates: {gpsCoords.lat.toFixed(6)}, {gpsCoords.lng.toFixed(6)}
+                      </p>
                     </div>
-                    <p className="font-mono text-[10px] text-[#52635c]">
-                      Exact Drop Coordinates: {gpsCoords.lat.toFixed(6)}, {gpsCoords.lng.toFixed(6)}
-                    </p>
+                    {typeof gpsCoords.accuracy === "number" && gpsCoords.accuracy > 100 && (
+                      <button
+                        type="button"
+                        onClick={() => void handleUseGpsLocation()}
+                        className="text-[11px] font-black text-[#064e3b] underline hover:text-[#0a5c46] cursor-pointer"
+                      >
+                        Refine GPS
+                      </button>
+                    )}
                   </div>
-                  {typeof gpsCoords.accuracy === "number" && gpsCoords.accuracy > 100 && (
-                    <button
-                      type="button"
-                      onClick={() => void handleUseGpsLocation()}
-                      className="text-[11px] font-black text-[#064e3b] underline hover:text-[#0a5c46] cursor-pointer"
-                    >
-                      Refine GPS
-                    </button>
-                  )}
+
+                  <DeliveryMap
+                    theme="light"
+                    height="185px"
+                    kitchenLocation={
+                      kitchenDetails?.location?.coordinates?.length >= 2
+                        ? {
+                            lat:
+                              kitchenDetails.location.coordinates[0] < 50 &&
+                              kitchenDetails.location.coordinates[1] > 60
+                                ? Number(kitchenDetails.location.coordinates[0])
+                                : Number(kitchenDetails.location.coordinates[1]),
+                            lng:
+                              kitchenDetails.location.coordinates[0] < 50 &&
+                              kitchenDetails.location.coordinates[1] > 60
+                                ? Number(kitchenDetails.location.coordinates[1])
+                                : Number(kitchenDetails.location.coordinates[0]),
+                            label: kitchenDetails.name || "Malashree Kitchen",
+                            sublabel: kitchenDetails.area || "Fulfilling Branch",
+                          }
+                        : undefined
+                    }
+                    customerLocation={{
+                      lat: gpsCoords.lat,
+                      lng: gpsCoords.lng,
+                      label: "Your GPS Pin",
+                      sublabel: gpsAreaLabel || deliveryAddress.trim() || "Doorstep Location",
+                    }}
+                    onRouteInfo={(info) => {
+                      if (info?.distanceKm && info.distanceKm !== roadDistanceKm) {
+                        setRoadDistanceKm(info.distanceKm);
+                        if (cart.length > 0) {
+                          syncCartWithServer(cart, coupon, {
+                            customerLat: gpsCoords.lat,
+                            customerLng: gpsCoords.lng,
+                            roadDistanceKm: info.distanceKm,
+                          })
+                            .then((synced) => {
+                              if (synced?.totals) useStore.getState().setCartTotals(synced.totals);
+                            })
+                            .catch(() => {});
+                        }
+                      }
+                    }}
+                  />
                 </div>
               )}
 
@@ -861,7 +1119,8 @@ export default function CheckoutPage() {
         subtotal={subtotal}
         packagingCharge={packaging}
         deliveryFee={delivery}
-        distanceKm={userLocation?.distanceKm || 2.1}
+        distanceKm={effectiveDistanceKm}
+        ratePerKm={perKmRate}
         platformFee={platformFee}
         gst={gst}
         gstPercentage={taxRate}

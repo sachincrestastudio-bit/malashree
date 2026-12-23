@@ -1,6 +1,6 @@
 "use server";
 
-import { CartService } from "../services/CartService";
+import { CartService, type CartDeliveryGeo } from "../services/CartService";
 import { MenuService } from "../services/MenuService";
 import { getAssignedKitchenId } from "./kitchen";
 import { getCurrentUser } from "./user";
@@ -13,6 +13,7 @@ import { findDish } from "../lib/data";
 export const syncCart = async (
   items: { dishId: string; qty: number }[],
   couponCode: string | null = null,
+  deliveryGeo?: CartDeliveryGeo,
 ) => {
   try {
     const kitchenId = await getAssignedKitchenId();
@@ -22,12 +23,20 @@ export const syncCart = async (
 
     if (user) {
       // Authenticated User: Sync to DB and return the DB totals
-      const dbCart = await CartService.syncUserCart(user.id, kitchenId, items, couponCode);
+      const { cart: dbCart, totals } = await CartService.syncUserCart(
+        user.id,
+        kitchenId,
+        items,
+        couponCode,
+        deliveryGeo,
+      );
       return {
         subtotal: dbCart.subtotal,
         discount: dbCart.discount,
         tax: dbCart.tax,
         deliveryFee: dbCart.deliveryFee,
+        distanceKm: totals.distanceKm,
+        deliveryRatePerKm: totals.deliveryRatePerKm,
         grandTotal: dbCart.grandTotal,
         validCartItems: dbCart.items.map((i: any) => ({
           dishId: i.menuItemId.toString(),
@@ -41,6 +50,7 @@ export const syncCart = async (
         kitchenId,
         items,
         couponCode,
+        deliveryGeo,
       );
       return {
         ...totals,
@@ -83,7 +93,7 @@ export const mergeGuestCart = async (localItems: { dishId: string; qty: number }
     const mergedItems = Array.from(mergedMap.entries()).map(([dishId, qty]) => ({ dishId, qty }));
 
     // 3. Sync the new merged list back to DB
-    const dbCart = await CartService.syncUserCart(user.id, kitchenId, mergedItems);
+    const { cart: dbCart } = await CartService.syncUserCart(user.id, kitchenId, mergedItems);
 
     return {
       items: dbCart.items.map((i: any) => ({ dishId: i.menuItemId.toString(), qty: i.quantity })),
@@ -126,9 +136,10 @@ export const clearUserCart = async () => {
  */
 export const syncCartWithServer = async (
   items: { dishId: string; qty: number }[],
-  couponCode: string | null = null
+  couponCode: string | null = null,
+  deliveryGeo?: CartDeliveryGeo,
 ) => {
-  const totals = await syncCart(items, couponCode);
+  const totals = await syncCart(items, couponCode, deliveryGeo);
   return { totals };
 };
 

@@ -28,14 +28,15 @@ export function BillSummaryDrawer({
   subtotal,
   packagingCharge = 15,
   deliveryFee,
-  distanceKm = 2.1,
+  distanceKm = 1.0,
+  ratePerKm = 30,
   platformFee = 5.0,
   gst,
   gstPercentage = 5,
   discount = 0,
   couponCode,
   grandTotal,
-}: BillSummaryDrawerProps) {
+}: BillSummaryDrawerProps & { ratePerKm?: number }) {
   const effectiveTotal = Math.max(
     0,
     subtotal + packagingCharge + deliveryFee + platformFee + gst - discount
@@ -114,7 +115,7 @@ export function BillSummaryDrawer({
                 <div className="space-y-0.5">
                   <div className="flex justify-between items-center">
                     <span className="underline decoration-dotted decoration-gray-400 font-semibold text-[#0d261e]">
-                      Delivery fee ({distanceKm} km)
+                      Delivery fee ({distanceKm} km @ ₹{ratePerKm}/km)
                     </span>
                     <span className="text-[#0d261e] font-bold">
                       {deliveryFee === 0 ? (
@@ -125,7 +126,7 @@ export function BillSummaryDrawer({
                     </span>
                   </div>
                   <p className="text-[10px] text-[#52635c]">
-                    Express hot delivery from nearest branch
+                    ₹{ratePerKm}/km distance-based delivery from nearest branch
                   </p>
                 </div>
 

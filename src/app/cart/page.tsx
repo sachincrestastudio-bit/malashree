@@ -22,6 +22,7 @@ import { useStore } from "@/lib/store";
 import { getBranch } from "@/lib/data";
 import { syncCartWithServer, applyCouponCode } from "@/actions/cart";
 import { getSystemSettings } from "@/actions/adminSetting";
+import { calculateDistanceDeliveryFee } from "@/services/PricingService";
 
 export default function CartPage() {
   const branchId = useStore((s) => s.branchId);
@@ -60,26 +61,30 @@ export default function CartPage() {
     };
   }, []);
 
-  // Background sync for trusted server coupon validation
+  // Background sync for trusted server coupon & ₹30/km delivery calculation
   useEffect(() => {
     let mounted = true;
     if (cart.length > 0) {
       const timer = setTimeout(async () => {
         try {
-          const res = await syncCartWithServer(cart);
+          const res = await syncCartWithServer(cart, cartTotals?.couponCode || null, {
+            customerLat: userLocation?.lat ?? null,
+            customerLng: userLocation?.lng ?? null,
+            roadDistanceKm: userLocation?.distanceKm ?? null,
+          });
           if (mounted && res?.totals) {
             setCartTotals(res.totals);
           }
         } catch (e) {
           console.error("Cart sync notice:", e);
         }
-      }, 400);
+      }, 300);
       return () => {
         mounted = false;
         clearTimeout(timer);
       };
     }
-  }, [cart, setCartTotals]);
+  }, [cart, userLocation?.lat, userLocation?.lng, userLocation?.distanceKm, setCartTotals]);
 
   // Instant items resolution using persisted dish snapshot in store
   const items = useMemo(() => {
@@ -105,14 +110,14 @@ export default function CartPage() {
   const taxRate = settings?.taxPercentage ?? 5;
   const packaging = settings?.packagingCharge ?? 15;
   const platformFee = settings?.platformFee ?? 5.0;
-  const defaultDelivery = settings?.defaultDeliveryFee ?? 34;
-  const freeThreshold = settings?.freeDeliveryThreshold ?? 500;
+  const perKmRate = settings?.deliveryFeePerKm ?? 30;
+  const distanceKm = (cartTotals as any)?.distanceKm ?? userLocation?.distanceKm ?? 1.0;
 
   const subtotal = cartTotals?.subtotal ?? localSubtotal;
   const discount = cartTotals?.discount ?? 0;
   const delivery =
     cartTotals?.deliveryFee ??
-    (localSubtotal >= freeThreshold || localSubtotal === 0 ? 0 : defaultDelivery);
+    (localSubtotal === 0 ? 0 : calculateDistanceDeliveryFee(distanceKm, perKmRate, perKmRate));
   const gst = cartTotals?.tax ?? parseFloat(((localSubtotal * taxRate) / 100).toFixed(2));
   const grandTotal = Math.max(0, subtotal + packaging + delivery + platformFee + gst - discount);
 
@@ -434,7 +439,8 @@ export default function CartPage() {
         subtotal={subtotal}
         packagingCharge={packaging}
         deliveryFee={delivery}
-        distanceKm={userLocation?.distanceKm || 2.1}
+        distanceKm={distanceKm}
+        ratePerKm={perKmRate}
         platformFee={platformFee}
         gst={gst}
         gstPercentage={taxRate}

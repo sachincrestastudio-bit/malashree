@@ -226,39 +226,46 @@ export default function AdminSettingsClient({ initialSettings }: Props) {
               </span>
             </div>
 
-            {/* Standard Delivery Fee */}
+            {/* Per-KM Delivery Rate */}
             <div className="p-5 rounded-2xl bg-[#fbf9f4] border border-[#e6e2d8] space-y-2">
               <label className="block text-xs font-black uppercase tracking-wider text-[#0d261e]">
-                Default Delivery Fee (₹)
+                Delivery Rate per KM (₹)
               </label>
               <input
                 required
                 type="number"
                 min="0"
-                value={form.defaultDeliveryFee ?? 34}
-                onChange={(e) => setForm({ ...form, defaultDeliveryFee: e.target.value })}
+                step="1"
+                value={form.deliveryFeePerKm ?? 30}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    deliveryFeePerKm: e.target.value,
+                    defaultDeliveryFee: e.target.value,
+                  })
+                }
                 className="w-full h-12 px-4 bg-white border border-[#e6e2d8] focus:border-[#064e3b] outline-none text-base font-black text-[#0d261e] rounded-xl"
               />
               <span className="text-[11px] text-[#52635c] block">
-                Base fee for orders below free delivery threshold.
+                Charged per kilometer from nearest kitchen (₹30/km default).
               </span>
             </div>
 
             {/* Free Delivery Threshold */}
             <div className="p-5 rounded-2xl bg-[#fbf9f4] border border-[#e6e2d8] space-y-2">
               <label className="block text-xs font-black uppercase tracking-wider text-[#0d261e]">
-                Free Delivery Above (₹)
+                Free Delivery Threshold (₹)
               </label>
               <input
                 required
                 type="number"
                 min="0"
-                value={form.freeDeliveryThreshold ?? 500}
+                value={form.freeDeliveryThreshold ?? 0}
                 onChange={(e) => setForm({ ...form, freeDeliveryThreshold: e.target.value })}
                 className="w-full h-12 px-4 bg-white border border-[#e6e2d8] focus:border-[#064e3b] outline-none text-base font-black text-[#0d261e] rounded-xl"
               />
               <span className="text-[11px] text-[#52635c] block">
-                Orders with item total ≥ this amount get free delivery.
+                Set 0 to keep ₹30/km distance-based delivery pricing active on all orders.
               </span>
             </div>
           </div>
