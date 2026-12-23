@@ -6,6 +6,7 @@ import {
   fetchGooglePlaceSuggestions,
   type PlaceSuggestion,
 } from "@/lib/googleMaps";
+import { searchLocationSuggestionsAction } from "@/actions/kitchen";
 
 interface AddressModulesInputProps {
   googleAddress: string;
@@ -13,6 +14,7 @@ interface AddressModulesInputProps {
   onGoogleAddressChange: (value: string, suggestion?: PlaceSuggestion) => void;
   onExactAddressChange: (value: string) => void;
   optionalPinAction?: React.ReactNode;
+  exactRequired?: boolean;
 }
 
 /**
@@ -26,6 +28,7 @@ export function AddressModulesInput({
   onGoogleAddressChange,
   onExactAddressChange,
   optionalPinAction,
+  exactRequired = true,
 }: AddressModulesInputProps) {
   const [query, setQuery] = useState(googleAddress);
   const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
@@ -47,7 +50,10 @@ export function AddressModulesInput({
     let active = true;
     setLoading(true);
     const timer = setTimeout(async () => {
-      const hits = await fetchGooglePlaceSuggestions(trimmed);
+      let hits = await fetchGooglePlaceSuggestions(trimmed);
+      if (!hits || hits.length === 0) {
+        hits = await searchLocationSuggestionsAction(trimmed);
+      }
       if (active) {
         setSuggestions(hits);
         setLoading(false);
@@ -114,18 +120,22 @@ export function AddressModulesInput({
             </button>
           )}
 
-          {dropdownOpen && (loading || suggestions.length > 0) && (
+          {dropdownOpen && query.trim().length >= 2 && (loading || suggestions.length > 0) && (
             <div className="absolute left-0 right-0 z-30 mt-1.5 rounded-2xl border border-[#e6e2d8] bg-white shadow-xl overflow-hidden divide-y divide-gray-100 max-h-56 overflow-y-auto">
               {loading ? (
                 <div className="p-3 text-xs text-[#52635c] flex items-center gap-2">
                   <RefreshCw className="size-3.5 animate-spin text-[#064e3b]" />
-                  <span>Loading Google suggestions...</span>
+                  <span>Loading suggestions...</span>
                 </div>
               ) : (
                 suggestions.map((item) => (
                   <button
                     key={item.placeId}
                     type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleSelectSuggestion(item);
+                    }}
                     onClick={() => handleSelectSuggestion(item)}
                     className="w-full px-3.5 py-2.5 text-left hover:bg-emerald-50/70 transition flex items-start gap-2.5 cursor-pointer"
                   >
@@ -162,7 +172,9 @@ export function AddressModulesInput({
         <div className="flex items-center justify-between gap-2">
           <label className="text-[11px] font-black uppercase tracking-wider text-[#0d261e] flex items-center gap-1.5">
             <ShieldCheck className="size-3.5 text-[#d4af37]" />
-            <span>2. Exact Address (Your Words Only) *</span>
+            <span>
+              2. Exact Address (Your Words Only){exactRequired ? " *" : " (Optional)"}
+            </span>
           </label>
           <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-50 text-[#0d261e] border border-[#d4af37]/50">
             SAVED AS-IS · NO GOOGLE

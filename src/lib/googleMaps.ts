@@ -67,7 +67,7 @@ export function loadGoogleMapsSdk(): Promise<any> {
     const script = document.createElement("script");
     script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(
       GOOGLE_MAPS_KEY
-    )}&libraries=geometry,places`;
+    )}&libraries=places,geometry&v=weekly`;
     script.async = true;
     script.defer = true;
     script.setAttribute("data-google-maps-sdk", "true");
@@ -181,56 +181,149 @@ export interface PlaceSuggestion {
   mainText: string;
   secondaryText: string;
   description: string;
+  lat?: number;
+  lng?: number;
 }
 
 /**
- * Queries Google Maps Places AutocompleteService in the browser, biased around Pune/PCMC.
+ * Queries Google Maps Places Autocomplete (supporting both Places API New `AutocompleteSuggestion`,
+ * legacy `AutocompleteService`, and REST `places:autocomplete`) biased around Pune/PCMC.
  */
 export async function fetchGooglePlaceSuggestions(input: string): Promise<PlaceSuggestion[]> {
   const query = (input || "").trim();
   if (query.length < 2 || !GOOGLE_MAPS_KEY) return [];
 
+  // 1. Try Google Maps JS SDK (`AutocompleteSuggestion` New API first, then `AutocompleteService`)
   try {
     const maps = await loadGoogleMapsSdk();
-    if (!maps?.places?.AutocompleteService) return [];
 
-    const service = new maps.places.AutocompleteService();
-    const puneCenter = new maps.LatLng(18.5989, 73.7978);
-
-    return await new Promise<PlaceSuggestion[]>((resolve) => {
-      service.getPlacePredictions(
-        {
+    // 1A. Google Places API (New) SDK
+    if (maps?.places?.AutocompleteSuggestion?.fetchAutocompleteSuggestions) {
+      try {
+        const res = await maps.places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
           input: query,
-          componentRestrictions: { country: "in" },
-          location: puneCenter,
-          radius: 35000,
-        },
-        (predictions: any[] | null, status: string) => {
-          if (
-            status === maps.places.PlacesServiceStatus.OK &&
-            Array.isArray(predictions)
-          ) {
-            resolve(
-              predictions.slice(0, 6).map((p) => ({
-                placeId: p.place_id,
-                mainText: p.structured_formatting?.main_text || p.description,
-                secondaryText: p.structured_formatting?.secondary_text || "",
-                description: p.description,
-              }))
-            );
-          } else {
-            resolve([]);
-          }
+          includedRegionCodes: ["in"],
+          locationBias: {
+            center: { lat: 18.5989, lng: 73.7978 },
+            radius: 35000,
+          },
+        });
+        const items: any[] = res?.suggestions || [];
+        if (items.length > 0) {
+          return items
+            .map((s) => s?.placePrediction)
+            .filter(Boolean)
+            .slice(0, 6)
+            .map((p) => {
+              const main = p.mainText?.text || p.text?.text || "";
+              const sec = p.secondaryText?.text || "";
+              return {
+                placeId: p.placeId || "",
+                mainText: main,
+                secondaryText: sec,
+                description: p.text?.text || [main, sec].filter(Boolean).join(", "),
+              };
+            })
+            .filter((x) => Boolean(x.placeId && x.description));
         }
-      );
-    });
+      } catch {
+        // Fall through to legacy AutocompleteService / REST
+      }
+    }
+
+    // 1B. Legacy Google Places `AutocompleteService`
+    if (maps?.places?.AutocompleteService) {
+      const service = new maps.places.AutocompleteService();
+      const puneCenter = new maps.LatLng(18.5989, 73.7978);
+
+      const legacyHits = await new Promise<PlaceSuggestion[]>((resolve) => {
+        service.getPlacePredictions(
+          {
+            input: query,
+            componentRestrictions: { country: "in" },
+            location: puneCenter,
+            radius: 35000,
+          },
+          (predictions: any[] | null, status: string) => {
+            if (
+              status === maps.places.PlacesServiceStatus.OK &&
+              Array.isArray(predictions)
+            ) {
+              resolve(
+                predictions.slice(0, 6).map((p) => ({
+                  placeId: p.place_id,
+                  mainText: p.structured_formatting?.main_text || p.description,
+                  secondaryText: p.structured_formatting?.secondary_text || "",
+                  description: p.description,
+                }))
+              );
+            } else {
+              resolve([]);
+            }
+          }
+        );
+      });
+      if (legacyHits.length > 0) return legacyHits;
+    }
   } catch {
-    return [];
+    // SDK unavailable on this origin; try Google Places REST API directly
   }
+
+  // 2. Browser REST call to Google Places API (New) `places:autocomplete`
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch("https://places.googleapis.com/v1/places:autocomplete", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": GOOGLE_MAPS_KEY,
+      },
+      body: JSON.stringify({
+        input: query,
+        includedRegionCodes: ["in"],
+        locationBias: {
+          circle: {
+            center: { latitude: 18.5989, longitude: 73.7978 },
+            radius: 35000.0,
+          },
+        },
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+
+    if (res.ok) {
+      const data = await res.json();
+      const list: any[] = data?.suggestions || [];
+      const mapped = list
+        .map((s) => s?.placePrediction)
+        .filter(Boolean)
+        .slice(0, 6)
+        .map((p) => {
+          const main =
+            p.structuredFormat?.mainText?.text || p.text?.text || "";
+          const sec = p.structuredFormat?.secondaryText?.text || "";
+          return {
+            placeId: p.placeId || "",
+            mainText: main,
+            secondaryText: sec,
+            description: p.text?.text || [main, sec].filter(Boolean).join(", "),
+          };
+        })
+        .filter((x) => Boolean(x.placeId && x.description));
+      if (mapped.length > 0) return mapped;
+    }
+  } catch {
+    // Caller handles fallback
+  }
+
+  return [];
 }
 
 /**
- * Resolves exact coordinates and formatted address for a selected Google Place ID.
+ * Resolves exact coordinates and formatted address for a selected Google Place ID
+ * (or fallback `geo:lat,lng` ID).
  */
 export async function getGooglePlaceDetails(placeId: string): Promise<{
   lat: number;
@@ -238,45 +331,116 @@ export async function getGooglePlaceDetails(placeId: string): Promise<{
   formattedAddress: string;
   name: string;
 } | null> {
-  if (!placeId || !GOOGLE_MAPS_KEY) return null;
+  if (!placeId) return null;
+
+  if (placeId.startsWith("geo:")) {
+    const [latStr, lngStr] = placeId.slice(4).split(",");
+    const lat = Number(latStr);
+    const lng = Number(lngStr);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      return { lat, lng, formattedAddress: "", name: "" };
+    }
+  }
+
+  if (!GOOGLE_MAPS_KEY) return null;
 
   try {
     const maps = await loadGoogleMapsSdk();
-    if (!maps?.places?.PlacesService) return null;
 
-    const attrContainer = document.createElement("div");
-    const service = new maps.places.PlacesService(attrContainer);
-
-    return await new Promise((resolve) => {
-      service.getDetails(
-        {
-          placeId,
-          fields: ["geometry", "formatted_address", "name"],
-        },
-        (place: any, status: string) => {
-          if (
-            status === maps.places.PlacesServiceStatus.OK &&
-            place?.geometry?.location
-          ) {
-            const lat = place.geometry.location.lat();
-            const lng = place.geometry.location.lng();
-            if (Number.isFinite(lat) && Number.isFinite(lng)) {
-              resolve({
-                lat,
-                lng,
-                formattedAddress: place.formatted_address || place.name || "",
-                name: place.name || place.formatted_address || "",
-              });
-              return;
-            }
-          }
-          resolve(null);
+    // New Places API `Place.fetchFields`
+    if (maps?.places?.Place) {
+      try {
+        const place = new maps.places.Place({ id: placeId });
+        await place.fetchFields({ fields: ["location", "formattedAddress", "displayName"] });
+        const lat = typeof place.location?.lat === "function" ? place.location.lat() : place.location?.lat;
+        const lng = typeof place.location?.lng === "function" ? place.location.lng() : place.location?.lng;
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          return {
+            lat,
+            lng,
+            formattedAddress: place.formattedAddress || place.displayName || "",
+            name: place.displayName || place.formattedAddress || "",
+          };
         }
-      );
-    });
+      } catch {
+        // Fall back to PlacesService.getDetails
+      }
+    }
+
+    if (maps?.places?.PlacesService) {
+      const attrContainer = document.createElement("div");
+      const service = new maps.places.PlacesService(attrContainer);
+
+      const legacyDetails = await new Promise<{
+        lat: number;
+        lng: number;
+        formattedAddress: string;
+        name: string;
+      } | null>((resolve) => {
+        service.getDetails(
+          {
+            placeId,
+            fields: ["geometry", "formatted_address", "name"],
+          },
+          (place: any, status: string) => {
+            if (
+              status === maps.places.PlacesServiceStatus.OK &&
+              place?.geometry?.location
+            ) {
+              const lat = place.geometry.location.lat();
+              const lng = place.geometry.location.lng();
+              if (Number.isFinite(lat) && Number.isFinite(lng)) {
+                resolve({
+                  lat,
+                  lng,
+                  formattedAddress: place.formatted_address || place.name || "",
+                  name: place.name || place.formatted_address || "",
+                });
+                return;
+              }
+            }
+            resolve(null);
+          }
+        );
+      });
+      if (legacyDetails) return legacyDetails;
+    }
   } catch {
-    return null;
+    // Fallback to Places API v1 REST details
   }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch(
+      `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`,
+      {
+        headers: {
+          "X-Goog-Api-Key": GOOGLE_MAPS_KEY,
+          "X-Goog-FieldMask": "location,formattedAddress,displayName",
+        },
+        signal: controller.signal,
+      }
+    );
+    clearTimeout(timer);
+    if (res.ok) {
+      const place = await res.json();
+      const lat = Number(place?.location?.latitude);
+      const lng = Number(place?.location?.longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        return {
+          lat,
+          lng,
+          formattedAddress: place.formattedAddress || place.displayName?.text || "",
+          name: place.displayName?.text || place.formattedAddress || "",
+        };
+      }
+    }
+  } catch {
+    // Ignore
+  }
+
+  return null;
 }
 
 /**

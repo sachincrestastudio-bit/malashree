@@ -177,3 +177,98 @@ export async function reverseGeocodeCoords(lat: number, lng: number): Promise<st
 
   return null;
 }
+
+/**
+ * Provides local Pune/PCMC + Nominatim autocomplete suggestions when Google Places API
+ * is unavailable on the current host or lacks Places API access.
+ */
+export async function searchPuneSuggestions(query: string): Promise<
+  Array<{
+    placeId: string;
+    mainText: string;
+    secondaryText: string;
+    description: string;
+    lat: number;
+    lng: number;
+  }>
+> {
+  const clean = (query || "").trim();
+  if (clean.length < 2) return [];
+
+  const qLower = clean.toLowerCase();
+  const results: Array<{
+    placeId: string;
+    mainText: string;
+    secondaryText: string;
+    description: string;
+    lat: number;
+    lng: number;
+  }> = [];
+
+  for (const loc of PUNE_LOCALITY_INDEX) {
+    if (
+      loc.label.toLowerCase().includes(qLower) ||
+      loc.keywords.some((kw) => kw.includes(qLower) || qLower.includes(kw))
+    ) {
+      results.push({
+        placeId: `geo:${loc.lat},${loc.lng}`,
+        mainText: loc.label.replace(/, Pune$/i, ""),
+        secondaryText: `Pune, Maharashtra ${loc.pincode}, India`,
+        description: `${loc.label} ${loc.pincode}, Maharashtra, India`,
+        lat: loc.lat,
+        lng: loc.lng,
+      });
+    }
+  }
+
+  if (results.length >= 5) {
+    return results.slice(0, 6);
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    const scopedQ =
+      qLower.includes("pune") || qLower.includes("pimpri")
+        ? clean
+        : `${clean}, Pune, Maharashtra`;
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=in&addressdetails=1&viewbox=73.65,18.75,74.05,18.40&q=${encodeURIComponent(scopedQ)}`;
+    const res = await fetch(url, {
+      headers: { "User-Agent": "MalashreePureVegStorefront/1.0" },
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+
+    if (res.ok) {
+      const hits = await res.json();
+      if (Array.isArray(hits)) {
+        for (const h of hits) {
+          const lat = parseFloat(h.lat);
+          const lng = parseFloat(h.lon);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+          const parts = String(h.display_name || clean)
+            .split(",")
+            .map((s: string) => s.trim())
+            .filter(Boolean);
+          const mainText = parts[0] || clean;
+          const secondaryText = parts.slice(1, 4).join(", ");
+          const description = parts.slice(0, 5).join(", ");
+          if (!results.some((r) => r.description.toLowerCase() === description.toLowerCase())) {
+            results.push({
+              placeId: `geo:${lat},${lng}`,
+              mainText,
+              secondaryText,
+              description,
+              lat,
+              lng,
+            });
+          }
+        }
+      }
+    }
+  } catch {
+    // Keep curated matches
+  }
+
+  return results.slice(0, 6);
+}

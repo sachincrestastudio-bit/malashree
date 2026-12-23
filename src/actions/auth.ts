@@ -51,6 +51,10 @@ export const registerUser = async (formData: any) => {
     }
 
     const passwordHash = await hashPassword(password);
+    const exactAddr = String(formData.exactAddress || "").trim();
+    const googleAddr = String(formData.googleAddress || "").trim();
+    const combinedAddr =
+      [exactAddr, googleAddr].filter(Boolean).join(", ") || String(formData.address || "").trim();
 
     const user = await User.create({
       name: name.trim(),
@@ -58,7 +62,9 @@ export const registerUser = async (formData: any) => {
       phone,
       passwordHash,
       role: "customer",
-      address: formData.address || "",
+      address: combinedAddr,
+      googleAddress: googleAddr,
+      exactAddress: exactAddr || combinedAddr,
     });
 
     const token = await generateToken({ id: user._id.toString(), role: user.role, email: user.email });

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { motion } from "motion/react";
 import { ArrowRight, RefreshCw, AlertTriangle } from "lucide-react";
 import { Header } from "@/components/Header";
+import { AddressModulesInput } from "@/components/AddressModulesInput";
 import { registerUser } from "@/actions/auth";
 import { getCurrentUser } from "@/actions/user";
 import { setAssignedKitchen } from "@/actions/kitchen";
@@ -25,7 +26,8 @@ export default function RegisterPage() {
     email: "",
     phone: "",
     password: "",
-    address: "",
+    googleAddress: "",
+    exactAddress: "",
   });
 
   const handleRegister = async (e: React.FormEvent) => {
@@ -39,8 +41,13 @@ export default function RegisterPage() {
     setLoading(true);
     setError(null);
 
+    const combinedAddress = [formData.exactAddress.trim(), formData.googleAddress.trim()]
+      .filter(Boolean)
+      .join(", ");
+
     const payload = {
       ...formData,
+      address: combinedAddress,
       branchId: branchId || "pimple-saudagar",
     };
 
@@ -58,7 +65,9 @@ export default function RegisterPage() {
       setProfile({
         name: user.name,
         phone: user.phone,
-        address: user.address || formData.address,
+        address: user.address || combinedAddress,
+        googleAddress: user.googleAddress || formData.googleAddress.trim(),
+        exactAddress: user.exactAddress || formData.exactAddress.trim(),
         branchId: payload.branchId,
         email: user.email,
         role: user.role,
@@ -174,18 +183,17 @@ export default function RegisterPage() {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-[#0d261e] mb-1">
-                Delivery Address
-              </label>
-              <input
-                type="text"
-                value={formData.address}
-                onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                placeholder="Flat 401, Pimple Saudagar, Pune"
-                className="w-full h-11 px-4 rounded-xl bg-[#fbf9f4] border border-[#e6e2d8] text-xs text-[#0d261e] focus:border-[#064e3b] focus:bg-white outline-none transition"
-              />
-            </div>
+            <AddressModulesInput
+              googleAddress={formData.googleAddress}
+              exactAddress={formData.exactAddress}
+              exactRequired={false}
+              onGoogleAddressChange={(val) =>
+                setFormData((prev) => ({ ...prev, googleAddress: val }))
+              }
+              onExactAddressChange={(val) =>
+                setFormData((prev) => ({ ...prev, exactAddress: val }))
+              }
+            />
 
             <button
               type="submit"

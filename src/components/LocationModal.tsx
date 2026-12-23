@@ -26,6 +26,7 @@ import {
   findNearestKitchenAndAssign,
   matchAddressToKitchen,
   resolveAreaLabelFromGps,
+  searchLocationSuggestionsAction,
 } from "@/actions/kitchen";
 import { syncCartWithServer } from "@/actions/cart";
 
@@ -66,7 +67,10 @@ export function LocationModal({ isOpen: externalIsOpen, onClose: externalOnClose
     let active = true;
     setLoadingSuggestions(true);
     const timer = setTimeout(async () => {
-      const hits = await fetchGooglePlaceSuggestions(q);
+      let hits = await fetchGooglePlaceSuggestions(q);
+      if (!hits || hits.length === 0) {
+        hits = await searchLocationSuggestionsAction(q);
+      }
       if (active) {
         setSuggestions(hits);
         setLoadingSuggestions(false);

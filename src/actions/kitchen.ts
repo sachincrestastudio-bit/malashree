@@ -6,7 +6,12 @@ import { User } from "../models/User";
 import { Kitchen } from "../models/Kitchen";
 import { getCurrentUser } from "./user";
 import { getCached, invalidateCache } from "../lib/serverCache";
-import { resolveLocalityCoords, geocodePuneAddress, reverseGeocodeCoords } from "../lib/geocoding";
+import {
+  resolveLocalityCoords,
+  geocodePuneAddress,
+  reverseGeocodeCoords,
+  searchPuneSuggestions,
+} from "../lib/geocoding";
 import mongoose from "mongoose";
 
 const calculateDistanceKm = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
@@ -374,6 +379,10 @@ export const getAssignedKitchenDetails = async (explicitBranchIdentifier?: strin
  */
 export const resolveAreaLabelFromGps = async (lat: number, lng: number): Promise<string | null> => {
   return reverseGeocodeCoords(lat, lng);
+};
+
+export const searchLocationSuggestionsAction = async (query: string) => {
+  return searchPuneSuggestions(query);
 };
 
 export const getActiveKitchens = async () => {
