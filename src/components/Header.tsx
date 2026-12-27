@@ -50,9 +50,10 @@ export function Header() {
 
   // Auto-detect nearest branch on initial load if not yet resolved
   useEffect(() => {
-    if (!locationResolved && typeof window !== "undefined") {
+    if (path !== "/checkout" && !locationResolved && typeof window !== "undefined") {
+      let active = true;
       const applyMatch = (res: any, lat: number, lng: number, labelFallback?: string) => {
-        if (!res?.success || !res?.nearestKitchen) return;
+        if (!active || !res?.success || !res?.nearestKitchen) return;
         const nk = res.nearestKitchen;
         const targetCode = nk.code || nk.id;
         const prevBranch = useStore.getState().branchId;
@@ -75,6 +76,7 @@ export function Header() {
 
       requestGPSLocation()
         .then(async (coords) => {
+          if (!active) return;
           const [res, googleLabel] = await Promise.all([
             findNearestKitchenAndAssign(coords.latitude, coords.longitude),
             reverseGeocodeWithGoogle(coords.latitude, coords.longitude),
@@ -84,6 +86,7 @@ export function Header() {
           applyMatch(res, coords.latitude, coords.longitude, areaLabel || res?.nearestKitchen?.area);
         })
         .catch(async () => {
+          if (!active) return;
           // If GPS denied, try matching user's saved profile address before defaulting to Pimple Saudagar
           const savedAddr = useStore.getState().profile?.address;
           if (savedAddr && savedAddr.trim()) {
@@ -101,8 +104,11 @@ export function Header() {
           const fallbackRes = await findNearestKitchenAndAssign(18.5989, 73.7978);
           applyMatch(fallbackRes, 18.5989, 73.7978, fallbackRes?.nearestKitchen?.area);
         });
+      return () => {
+        active = false;
+      };
     }
-  }, [locationResolved, resolveLocation, setUserLocation, router]);
+  }, [path, locationResolved, resolveLocation, setUserLocation, router]);
 
   // Ensure cached browser branchId/kitchenName is still open; auto-switch if temporarily closed
   useEffect(() => {

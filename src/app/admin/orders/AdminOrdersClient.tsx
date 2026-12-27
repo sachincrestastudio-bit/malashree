@@ -26,6 +26,7 @@ interface OrderItem {
   customerName: string;
   kitchenName: string;
   grandTotal: number;
+  paymentWaived: boolean;
   orderStatus: string;
   createdAt: string;
   shadowfax?: {
@@ -225,6 +226,9 @@ export default function AdminOrdersClient({
                       </td>
                       <td className="px-5 py-4 font-display text-ink font-bold">
                         ₹{order.grandTotal.toFixed(2)}
+                        {order.paymentWaived && (
+                          <div className="text-[10px] font-sans font-semibold text-olive-dark">Payment waived</div>
+                        )}
                       </td>
                       <td className="px-5 py-4">
                         <span className="px-2.5 py-1 text-[9px] font-mono tracking-[0.2em] uppercase border border-ink/20 text-ink bg-ink/5 whitespace-nowrap">

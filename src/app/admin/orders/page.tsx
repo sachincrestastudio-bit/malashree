@@ -28,6 +28,7 @@ export default async function AdminOrdersPage() {
     customerName: o.customer?.name || "Customer",
     kitchenName: o.kitchenName || "Kitchen",
     grandTotal: o.grandTotal || 0,
+    paymentWaived: o.paymentStatus === "waived",
     orderStatus: o.orderStatus,
     createdAt: o.createdAt ? new Date(o.createdAt).toLocaleString("en-IN") : "-",
     shadowfax: o.shadowfax?.status ? {

@@ -977,7 +977,7 @@ export class PidgeService {
         instructions: order.specialInstructions || "Customer Doorstep Delivery",
       },
       codAmount: order.paymentMethod === "cash" ? order.grandTotal : 0,
-      billAmount: order.grandTotal,
+      billAmount: order.paymentWaivedAmount ?? order.grandTotal,
       items: (order.items || []).map((i: any) => ({
         dishName: i.dishName,
         price: i.price,

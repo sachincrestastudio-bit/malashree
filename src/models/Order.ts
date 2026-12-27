@@ -76,12 +76,14 @@ const OrderSchema = new Schema(
     grandTotal: { type: Number, required: true },
     couponCode: { type: String, default: null },
 
-    paymentMethod: { type: String, enum: ["card", "cash", "upi"], default: "upi" },
+    paymentMethod: { type: String, enum: ["card", "cash", "upi", "complimentary"], default: "upi" },
     paymentStatus: {
       type: String,
-      enum: ["pending", "completed", "failed", "refunded"],
+      enum: ["pending", "completed", "failed", "refunded", "waived"],
       default: "pending",
     },
+    paymentWaivedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    paymentWaivedAmount: { type: Number, min: 0 },
     orderStatus: {
       type: String,
       enum: [

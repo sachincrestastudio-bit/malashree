@@ -65,8 +65,15 @@ export class ShadowfaxService {
       let requestedBooking = false;
       try {
         const { clientCode, production } = shadowfaxConfig();
-        if (order.paymentStatus !== "completed") throw new Error("The order payment is incomplete.");
-        if (production && automatic) {
+        const complimentary = order.paymentMethod === "complimentary" &&
+          order.paymentStatus === "waived" &&
+          Boolean(order.paymentWaivedBy) &&
+          String(order.paymentWaivedBy) === String(order.customer);
+        if (order.paymentStatus !== "completed" && !complimentary) {
+          throw new Error("The order payment is incomplete.");
+        }
+        const orderValue = complimentary ? (order.paymentWaivedAmount ?? order.grandTotal) : order.grandTotal;
+        if (production && automatic && !complimentary) {
           const verified = await Transaction.exists({
             order: orderId,
             customer: order.customer,
@@ -119,7 +126,7 @@ export class ShadowfaxService {
             COID: order.orderNumber,
             stage_of_check: "post_order",
             paid: "true",
-            order_value: order.grandTotal,
+            order_value: orderValue,
           },
         );
         if (serviceability.serviceable !== true) {
@@ -136,7 +143,7 @@ export class ShadowfaxService {
           client_code: clientCode,
           order_details: {
             client_order_id: order.orderNumber,
-            order_value: order.grandTotal,
+            order_value: orderValue,
             paid: "true",
             preparation_time: order.orderStatus === "ready" ? 0 : (kitchen.preparationTime || 30),
             ...(order.specialInstructions && {

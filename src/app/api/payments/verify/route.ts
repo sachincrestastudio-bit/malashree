@@ -70,6 +70,9 @@ export async function POST(req: Request) {
       (typeof transaction.gatewayResponse?.paymentMethod === "string"
         ? transaction.gatewayResponse.paymentMethod
         : "upi");
+    if (resolvedMethod === "complimentary") {
+      return NextResponse.json({ error: "Use admin checkout to place a complimentary order." }, { status: 400 });
+    }
 
     const order = await Order.create({
       orderNumber,

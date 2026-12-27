@@ -46,7 +46,7 @@ export const placeOrder = async (
     }
 
     const { order } = await CheckoutService.processCheckout(
-      user.id,
+      user,
       kitchenId,
       cartItems,
       couponCode,

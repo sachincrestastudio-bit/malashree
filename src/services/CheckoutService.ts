@@ -30,7 +30,7 @@ export class CheckoutService {
    * 3. Requests Shadowfax delivery after the order is saved.
    */
   static async processCheckout(
-    userId: string,
+    user: { id: string; role: string },
     kitchenId: string,
     cartItems: { dishId: string; qty: number }[],
     couponCode: string | null,
@@ -38,6 +38,11 @@ export class CheckoutService {
     paymentMethod: string,
     deliveryDetails?: CheckoutDeliveryDetails,
   ) {
+    const userId = user.id;
+    const complimentary = paymentMethod === "complimentary";
+    if (complimentary && user.role !== "admin") {
+      throw new Error("Only admins can place complimentary orders.");
+    }
     await connectToDatabase();
 
     // 1. Verify kitchen exists
@@ -150,31 +155,38 @@ export class CheckoutService {
       deliveryDistance: totals.distanceKm ?? undefined,
       tax: totals.tax,
       discount: totals.discount,
-      grandTotal: totals.grandTotal,
+      grandTotal: complimentary ? 0 : totals.grandTotal,
       couponCode,
       paymentMethod,
-      paymentStatus: paymentMethod === "cod" ? "pending" : "completed",
+      paymentStatus: complimentary ? "waived" : paymentMethod === "cod" ? "pending" : "completed",
+      ...(complimentary && { paymentWaivedBy: userId, paymentWaivedAmount: totals.grandTotal }),
       orderStatus: "placed",
       estimatedDeliveryTime: new Date(Date.now() + 30 * 60000),
-      timeline: [{ status: "placed", time: new Date() }],
+      timeline: [{
+        status: "placed",
+        time: new Date(),
+        ...(complimentary && { updatedBy: userId, role: "admin", remarks: "Payment waived by admin." }),
+      }],
     };
 
     // 6. Create Order
     const newOrder = await OrderService.createOrder(orderPayload);
 
     // 6.5 Link or record Cashfree Transaction
-    try {
-      await PaymentService.attachOrRecordCheckoutTransaction({
-        orderId: newOrder._id.toString(),
-        customerId: userId,
-        kitchenId,
-        amount: totals.grandTotal,
-        paymentMethod,
-        cashfreeOrderId: deliveryDetails?.cashfreeOrderId,
-        cashfreePaymentId: deliveryDetails?.cashfreePaymentId,
-      });
-    } catch (txErr: any) {
-      console.error("Transaction record warning for order", orderNumber, ":", txErr?.message);
+    if (!complimentary) {
+      try {
+        await PaymentService.attachOrRecordCheckoutTransaction({
+          orderId: newOrder._id.toString(),
+          customerId: userId,
+          kitchenId,
+          amount: totals.grandTotal,
+          paymentMethod,
+          cashfreeOrderId: deliveryDetails?.cashfreeOrderId,
+          cashfreePaymentId: deliveryDetails?.cashfreePaymentId,
+        });
+      } catch (txErr: any) {
+        console.error("Transaction record warning for order", orderNumber, ":", txErr?.message);
+      }
     }
 
     // 7. Clear user's DB cart

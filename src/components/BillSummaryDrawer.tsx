@@ -20,6 +20,7 @@ interface BillSummaryDrawerProps {
   discount?: number;
   couponCode?: string | null;
   grandTotal: number;
+  complimentary?: boolean;
 }
 
 export function BillSummaryDrawer({
@@ -36,11 +37,13 @@ export function BillSummaryDrawer({
   discount = 0,
   couponCode,
   grandTotal,
+  complimentary = false,
 }: BillSummaryDrawerProps & { ratePerKm?: number }) {
   const effectiveTotal = Math.max(
     0,
     subtotal + packagingCharge + deliveryFee + platformFee + gst - discount
   );
+  const amountDue = complimentary ? 0 : effectiveTotal;
 
   return (
     <AnimatePresence>
@@ -154,13 +157,19 @@ export function BillSummaryDrawer({
                     <span>-₹{discount.toFixed(2)}</span>
                   </div>
                 )}
+                {complimentary && (
+                  <div className="flex justify-between items-center font-bold text-[#064e3b]">
+                    <span>Admin payment waiver</span>
+                    <span>-₹{effectiveTotal.toFixed(2)}</span>
+                  </div>
+                )}
               </div>
 
               {/* Total To Pay Row */}
               <div className="pt-4 border-t border-[#e6e2d8] flex justify-between items-center">
                 <span className="font-extrabold text-base text-[#0d261e]">To pay</span>
                 <span className="font-black text-xl text-[#0d261e]">
-                  ₹{effectiveTotal.toFixed(2)}
+                  ₹{amountDue.toFixed(2)}
                 </span>
               </div>
             </div>
@@ -172,7 +181,7 @@ export function BillSummaryDrawer({
                   TOTAL AMOUNT
                 </span>
                 <span className="text-lg font-black text-[#0d261e]">
-                  ₹{effectiveTotal.toFixed(2)}
+                  ₹{amountDue.toFixed(2)}
                 </span>
               </div>
 
