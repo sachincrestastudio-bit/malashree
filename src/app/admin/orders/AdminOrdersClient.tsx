@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { dispatchOrderToPidgeAction, syncPidgeOrderAction } from "@/actions/delivery/pidge";
+import { manageShadowfaxAction } from "@/actions/delivery/shadowfax";
 import {
   assignDriverToOrderAction,
   createDriverAccountAction,
@@ -27,6 +28,13 @@ interface OrderItem {
   grandTotal: number;
   orderStatus: string;
   createdAt: string;
+  shadowfax?: {
+    orderId?: string;
+    status: string;
+    trackingUrl?: string;
+    error?: string;
+    awaitingVerification: boolean;
+  };
   pidgeOrderId?: string;
   pidgeTrackingUrl?: string;
   pidgeStatus?: string;
@@ -40,6 +48,8 @@ interface DriverOption {
   email: string;
   phone: string;
 }
+
+const dispatchButton = "px-3 py-1.5 bg-ink text-lime text-[9px] font-mono uppercase tracking-widest hover:bg-emerald hover:text-white transition inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap cursor-pointer";
 
 export default function AdminOrdersClient({
   orders,
@@ -73,9 +83,24 @@ export default function AdminOrdersClient({
     setDispatchingId(null);
     if (res.error) {
       alert(res.error);
-    } else {
-      router.refresh();
     }
+    router.refresh();
+  };
+
+  const handleShadowfax = async (order: OrderItem, operation: Parameters<typeof manageShadowfaxAction>[1]) => {
+    let externalId: string | undefined;
+    if (operation === "verify") {
+      externalId = window.prompt("Enter the Shadowfax delivery ID for " + order.orderNumber)?.trim();
+      if (!externalId) return;
+    }
+    if (operation === "confirm_missing" &&
+      !window.confirm("Confirm that Shadowfax shows no booking for " + order.orderNumber + ".")) return;
+
+    setDispatchingId(order.id);
+    const result = await manageShadowfaxAction(order.id, operation, externalId);
+    setDispatchingId(null);
+    if (result.error) alert(result.error);
+    router.refresh();
   };
 
   const handleSyncPidge = async (id: string) => {
@@ -126,15 +151,11 @@ export default function AdminOrdersClient({
       {/* Masthead */}
       <div className="border-b-2 border-ink pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-3 text-[10px] font-mono tracking-[0.28em] uppercase text-lime-deep mb-2">
-            <span className="h-px w-8 bg-lime" />
-            Chapter · System Orders & Pidge Logistics
-          </div>
           <h2 className="font-display text-4xl text-ink leading-[0.95]">
             Order <span className="italic text-emerald">Dispatch</span>
           </h2>
           <p className="text-sm text-olive-dark mt-2 italic font-light">
-            Manage customer orders, assign drivers, and dispatch to Pidge.
+            Manage Shadowfax deliveries and send an order with Pidge when needed.
           </p>
         </div>
 
@@ -160,7 +181,7 @@ export default function AdminOrdersClient({
                   "Kitchen",
                   "Total",
                   "Status",
-                  "Assigned Driver / Pidge",
+                  "Delivery",
                   "Action",
                 ].map((h) => (
                   <th
@@ -184,6 +205,14 @@ export default function AdminOrdersClient({
                 orders.map((order) => {
                   const isActiveOrder =
                     order.orderStatus !== "delivered" && order.orderStatus !== "cancelled";
+                  const shadowfax = order.shadowfax;
+                  const awaitingVerification = shadowfax?.awaitingVerification === true;
+                  const shadowfaxAssigned = Boolean(shadowfax?.orderId && shadowfax.status !== "CANCELLED");
+                  const canDispatch = isActiveOrder && order.orderStatus !== "out_for_delivery" &&
+                    !order.pidgeOrderId && !order.driverId;
+                  const canSwitchToPidge = canDispatch && shadowfaxAssigned &&
+                    ["ACCEPTED", "ALLOTTED", "ARRIVED"].includes(shadowfax?.status || "");
+                  const canUseOtherDelivery = !awaitingVerification && !shadowfaxAssigned;
 
                   return (
                     <tr key={order.id} className="hover:bg-cream/60 transition-colors">
@@ -206,6 +235,21 @@ export default function AdminOrdersClient({
                       {/* Assigned Driver / Pidge */}
                       <td className="px-5 py-4">
                         <div className="flex flex-col gap-1.5">
+                          {shadowfax && !order.pidgeOrderId && (
+                            <div className="space-y-1 text-xs text-olive-dark max-w-56">
+                              <p className="font-semibold text-ink">
+                                Shadowfax · {awaitingVerification ? "Booking unconfirmed" : shadowfax.status.replaceAll("_", " ").toLowerCase()}
+                              </p>
+                              {shadowfax.orderId && <p className="font-mono">{shadowfax.orderId}</p>}
+                              {shadowfax.error && <p role="status">{shadowfax.error}</p>}
+                              {shadowfax.trackingUrl && shadowfaxAssigned && (
+                                <a href={shadowfax.trackingUrl} target="_blank" rel="noreferrer"
+                                  className="inline-flex items-center gap-1 font-semibold underline">
+                                  Track Shadowfax <ExternalLink className="size-3" />
+                                </a>
+                              )}
+                            </div>
+                          )}
                           {order.pidgeTrackingUrl ? (
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
@@ -245,7 +289,7 @@ export default function AdminOrdersClient({
                             </div>
                           ) : null}
 
-                          {isActiveOrder && !order.pidgeOrderId && (
+                          {isActiveOrder && !order.pidgeOrderId && canUseOtherDelivery && (
                             <div className="flex items-center gap-1.5">
                               <select
                                 value={order.driverId || ""}
@@ -288,20 +332,39 @@ export default function AdminOrdersClient({
                             <Compass className="size-4" />
                           </Link>
 
-                          {isActiveOrder && !order.pidgeOrderId && (
-                            <button
-                              disabled={dispatchingId === order.id}
-                              onClick={() => handleDispatchPidge(order.id)}
-                              className="px-3 py-1.5 bg-ink text-lime text-[9px] font-mono uppercase tracking-widest hover:bg-emerald hover:text-white transition flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap cursor-pointer"
-                            >
-                              {dispatchingId === order.id ? (
-                                <Loader2 className="size-3 animate-spin" />
-                              ) : (
-                                <Bike className="size-3" />
-                              )}
-                              Dispatch Pidge
-                            </button>
-                          )}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {shadowfaxAssigned && !order.pidgeOrderId && isActiveOrder && (
+                              <button type="button" disabled={dispatchingId === order.id}
+                                onClick={() => handleShadowfax(order, "sync")} className={dispatchButton}>
+                                <RefreshCw className="size-3" /> Sync Shadowfax
+                              </button>
+                            )}
+                            {canDispatch && canUseOtherDelivery && !shadowfax?.orderId && (
+                              <button type="button" disabled={dispatchingId === order.id}
+                                onClick={() => handleShadowfax(order, "dispatch")} className={dispatchButton}>
+                                {shadowfax?.status === "FAILED" ? "Retry Shadowfax" : "Dispatch Shadowfax"}
+                              </button>
+                            )}
+                            {canDispatch && awaitingVerification && (
+                              <>
+                                <button type="button" disabled={dispatchingId === order.id}
+                                  onClick={() => handleShadowfax(order, "verify")} className={dispatchButton}>
+                                  Verify Shadowfax ID
+                                </button>
+                                <button type="button" disabled={dispatchingId === order.id}
+                                  onClick={() => handleShadowfax(order, "confirm_missing")} className={dispatchButton}>
+                                  Confirm no booking
+                                </button>
+                              </>
+                            )}
+                            {canDispatch && (canUseOtherDelivery || canSwitchToPidge) && (
+                              <button type="button" disabled={dispatchingId === order.id}
+                                onClick={() => handleDispatchPidge(order.id)} className={dispatchButton}>
+                                {dispatchingId === order.id ? <Loader2 className="size-3 animate-spin" /> : <Bike className="size-3" />}
+                                {canSwitchToPidge ? "Switch to Pidge" : "Dispatch Pidge"}
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </td>
                     </tr>

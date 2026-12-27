@@ -5,10 +5,8 @@ import { OrderNumberService } from "./OrderNumberService";
 import { AddressService } from "./AddressService";
 import { Kitchen } from "../models/Kitchen";
 import { MenuItem } from "../models/MenuItem";
-import { SystemSetting } from "../models/SystemSetting";
 import { User } from "../models/User";
-import { Order } from "../models/Order";
-import { PidgeService } from "./delivery/PidgeService";
+import { ShadowfaxService } from "./delivery/ShadowfaxService";
 import { PaymentService } from "./finance/PaymentService";
 import { geocodePuneAddress } from "../lib/geocoding";
 
@@ -29,7 +27,7 @@ export class CheckoutService {
    * Orchestrates the entire checkout flow:
    * 1. Validates kitchen, cart, prices, and full delivery address + coordinates.
    * 2. Saves the Order.
-   * 3. Dispatches the order to Pidge with pickup/drop addresses, coordinates, and items if enabled.
+   * 3. Requests Shadowfax delivery after the order is saved.
    */
   static async processCheckout(
     userId: string,
@@ -182,37 +180,7 @@ export class CheckoutService {
     // 7. Clear user's DB cart
     await CartService.clearUserCart(userId, kitchenId);
 
-    // 8. Automatically dispatch to Pidge with full pickup, dropoff & item details
-    let pidgeOrderId: string | null = null;
-    let pidgeError: string | null = null;
-    try {
-      const settings = (await SystemSetting.findOne().lean()) as any;
-      if (!settings || settings.pidgeIntegrationActive !== false) {
-        const dispatchRes = await PidgeService.dispatchOrderToPidge(newOrder._id.toString());
-        pidgeOrderId = dispatchRes?.pidgeOrderId || null;
-      }
-    } catch (err: any) {
-      pidgeError = err?.message || "Pidge auto-dispatch failed";
-      console.error("Auto Pidge dispatch error for order", orderNumber, ":", pidgeError);
-      try {
-        await Order.findByIdAndUpdate(newOrder._id, {
-          $push: {
-            timeline: {
-              status: "placed",
-              time: new Date(),
-              updatedBy: "System (Pidge Dispatch)",
-              role: "system",
-              remarks: `Auto Pidge dispatch failed: ${pidgeError}. Admin can retry dispatch.`,
-            },
-          },
-        });
-      } catch {}
-    }
-
-    return {
-      order: newOrder,
-      pidgeOrderId,
-      pidgeError,
-    };
+    await ShadowfaxService.dispatchAutomatically(newOrder._id.toString());
+    return { order: newOrder };
   }
 }

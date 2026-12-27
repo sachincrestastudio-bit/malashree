@@ -457,7 +457,10 @@ export class PidgeService {
   /**
    * Creates a hyperlocal delivery order on Pidge.
    */
-  static async createDeliveryTask(payload: CreatePidgePayload) {
+  static async createDeliveryTask(
+    payload: CreatePidgePayload,
+    onCreated?: (pidgeOrderId: string) => Promise<void>,
+  ) {
     const config = await this.getConfig();
     const cleanPhone = (p?: string) => (p || "").replace(/[^0-9]/g, "").slice(-10) || "9876543210";
     // Pidge user type 6 = aggregator (allows `brand`), type 4 = direct brand vendor (rejects `brand`)
@@ -564,6 +567,7 @@ export class PidgeService {
           data?.data?.[payload.orderNumber] || (Object.values(data?.data || {})[0] as string);
 
         if (pidgeOrderId) {
+          await onCreated?.(pidgeOrderId);
           // Immediately fetch the newly created order from Pidge to capture actual live status & fulfillment object
           let trackCode: string | null = null;
           let directTrackUrl: string | null = null;
@@ -979,6 +983,10 @@ export class PidgeService {
         price: i.price,
         quantity: i.quantity,
       })),
+    }, async (pidgeOrderId) => {
+      await Order.updateOne({ _id: orderId }, {
+        $set: { pidgeOrderId, pidgeStatus: "PENDING" },
+      });
     });
 
     // If Pidge left the order as PENDING (channel auto-allocate disabled), automatically allocate via /order/fulfill

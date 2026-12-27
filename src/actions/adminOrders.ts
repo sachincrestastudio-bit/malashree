@@ -7,6 +7,8 @@ import { DriverProfile } from "@/models/DriverProfile";
 import { getCurrentUser } from "./user";
 import { hashPassword } from "@/utils/password";
 import { revalidatePath } from "next/cache";
+import { withDeliveryLock } from "@/services/delivery/DeliveryLock";
+import { SHADOWFAX_BOOKING_UNKNOWN } from "@/services/delivery/ShadowfaxService";
 
 async function requireAdmin() {
   const user = await getCurrentUser();
@@ -37,32 +39,41 @@ export async function assignDriverToOrderAction(orderId: string, driverUserId: s
       return { error: "Please select a driver." };
     }
 
-    const [order, driver] = await Promise.all([
-      Order.findById(orderId),
-      User.findOne({ _id: driverUserId, role: "driver", deletedAt: null }).lean() as Promise<any>,
-    ]);
+    return await withDeliveryLock(orderId, async () => {
+      const [order, driver] = await Promise.all([
+        Order.findById(orderId),
+        User.findOne({ _id: driverUserId, role: "driver", deletedAt: null }).lean() as Promise<any>,
+      ]);
 
-    if (!order) return { error: "Order not found." };
-    if (!driver) return { error: "Selected driver account not found." };
+      if (!order) return { error: "Order not found." };
+      if (!driver) return { error: "Selected driver account not found." };
+      if (["out_for_delivery", "delivered", "cancelled"].includes(order.orderStatus)) {
+        return { error: "This order cannot be assigned to a driver." };
+      }
+      if (order.pidgeOrderId || order.shadowfax?.status === SHADOWFAX_BOOKING_UNKNOWN ||
+        (order.shadowfax?.orderId && order.shadowfax.status !== "CANCELLED")) {
+        return { error: "Resolve the courier booking before assigning a driver." };
+      }
 
-    order.driverId = driver._id;
+      order.driverId = driver._id;
 
-    if (!order.timeline) order.timeline = [];
-    order.timeline.push({
-      status: order.orderStatus,
-      time: new Date(),
-      updatedBy: admin.id,
-      role: "admin",
-      remarks: `Assigned driver: ${driver.name}${driver.phone ? ` (${driver.phone})` : ""}`,
+      if (!order.timeline) order.timeline = [];
+      order.timeline.push({
+        status: order.orderStatus,
+        time: new Date(),
+        updatedBy: admin.id,
+        role: "admin",
+        remarks: `Assigned driver: ${driver.name}${driver.phone ? ` (${driver.phone})` : ""}`,
+      });
+
+      await order.save();
+      revalidateAllOrderViews(order._id.toString(), order.orderNumber);
+
+      return {
+        success: true,
+        driverName: driver.name,
+      };
     });
-
-    await order.save();
-    revalidateAllOrderViews(order._id.toString(), order.orderNumber);
-
-    return {
-      success: true,
-      driverName: driver.name,
-    };
   } catch (err: any) {
     console.error("assignDriverToOrderAction Error:", err);
     return { error: err.message || "Failed to assign driver." };

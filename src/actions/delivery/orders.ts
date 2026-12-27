@@ -132,6 +132,14 @@ export async function getOrderTrackingData(orderId: string, forceSync = false) {
     delete sanitizedOrder.pickupOtpVerifiedAt;
     delete sanitizedOrder.pickupOtpVerifiedBy;
     delete sanitizedOrder.pickupOtpAttempts;
+    delete sanitizedOrder.deliveryLock;
+    delete sanitizedOrder.shadowfax;
+    if (!order.pidgeOrderId && order.shadowfax?.orderId && order.shadowfax.status !== "CANCELLED") {
+      sanitizedOrder.shadowfax = {
+        status: order.shadowfax.status,
+        trackingUrl: order.shadowfax.trackingUrl,
+      };
+    }
     // Ensure customer dropoff coordinates are available for the tracking map
     if (
       sanitizedOrder.deliveryAddress &&

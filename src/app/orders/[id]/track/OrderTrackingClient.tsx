@@ -250,10 +250,20 @@ export default function OrderTrackingClient({ initialData, orderId }: OrderTrack
                 </span>
               ) : (
                 <>
-                  <span className="px-3 py-1 rounded-full bg-emerald-50 text-[#064e3b] border border-emerald-300 font-extrabold text-xs flex items-center gap-1.5">
-                    <span className="size-2 rounded-full bg-[#064e3b] animate-pulse" />
-                    {order.pidgeStatus ? `Pidge: ${order.pidgeStatus}` : "Pidge Dispatch Active"}
-                  </span>
+                  {(order.shadowfax || order.pidgeOrderId) && (
+                    <span className="px-3 py-1 rounded-full bg-emerald-50 text-[#064e3b] border border-emerald-300 font-extrabold text-xs flex items-center gap-1.5">
+                      <span className="size-2 rounded-full bg-[#064e3b]" />
+                      {order.shadowfax
+                        ? `Shadowfax · ${order.shadowfax.status.replaceAll("_", " ").toLowerCase()}`
+                        : `Pidge · ${order.pidgeStatus || "dispatch active"}`}
+                    </span>
+                  )}
+                  {order.shadowfax?.trackingUrl && (
+                    <a href={order.shadowfax.trackingUrl} target="_blank" rel="noopener noreferrer"
+                      className="px-3 py-1 rounded-full border border-emerald-300 text-[#064e3b] font-bold text-xs inline-flex items-center gap-1.5">
+                      Track with Shadowfax <ExternalLink className="size-3.5" />
+                    </a>
+                  )}
 
                   {order.orderStatus !== "delivered" && !confirmCancel && (
                     <button

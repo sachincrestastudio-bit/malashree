@@ -23,6 +23,14 @@ const OrderSchema = new Schema(
     driverId: { type: Schema.Types.ObjectId, ref: "User", default: null },
     pickedUpTime: { type: Date },
     deliveryDistance: { type: Number },
+    deliveryLock: { token: String, expiresAt: Date },
+    shadowfax: {
+      orderId: { type: String },
+      status: { type: String },
+      trackingUrl: { type: String },
+      error: { type: String },
+      readySentAt: { type: Date },
+    },
 
     // Driver Pickup Verification OTP
     pickupOtp: { type: String, default: null },
@@ -111,5 +119,6 @@ const OrderSchema = new Schema(
 OrderSchema.index({ customer: 1 });
 OrderSchema.index({ kitchen: 1 });
 OrderSchema.index({ orderNumber: 1 });
+OrderSchema.index({ "shadowfax.orderId": 1 }, { sparse: true });
 
 export const Order = models.Order || model("Order", OrderSchema);

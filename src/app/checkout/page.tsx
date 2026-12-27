@@ -70,7 +70,6 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const [donePidgeId, setDonePidgeId] = useState<string | null>(null);
   const [showBillDrawer, setShowBillDrawer] = useState(false);
   const [settings, setSettings] = useState<any>(null);
   const [googleAddress, setGoogleAddress] = useState(profile?.googleAddress || "");
@@ -147,7 +146,6 @@ export default function CheckoutPage() {
           setLoading(false);
           if (res.success && res.orderNumber) {
             setDone(res.orderNumber);
-            setDonePidgeId(res.pidgeOrderId || null);
             clearCart();
             setTimeout(() => nav.push(`/orders/${res.orderNumber}/track`), 1800);
           } else {
@@ -571,7 +569,7 @@ export default function CheckoutPage() {
         }
       }
 
-      // Step 3: Place order and auto-dispatch to Pidge
+      // Step 3: Place the order and request delivery
       const res: any = await placeOrder(
         cart,
         coupon,
@@ -589,7 +587,6 @@ export default function CheckoutPage() {
 
       if (res.success && res.orderNumber) {
         setDone(res.orderNumber);
-        setDonePidgeId(res.pidgeOrderId || null);
         clearCart();
         setTimeout(() => nav.push(`/orders/${res.orderNumber}/track`), 1800);
       } else {
@@ -616,11 +613,6 @@ export default function CheckoutPage() {
           <p className="text-xs text-[#52635c]">
             Order <span className="font-bold text-[#0d261e]">#{done}</span> has been transmitted to Malashree Kitchen.
           </p>
-          {donePidgeId && (
-            <p className="text-[11px] font-bold text-[#064e3b] bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-1.5">
-              Pidge Dispatch ID: {donePidgeId}
-            </p>
-          )}
           <div className="pt-2">
             <Link
               href={`/orders/${done}/track`}

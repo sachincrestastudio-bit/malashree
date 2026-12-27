@@ -190,15 +190,19 @@ export class PaymentService {
 
     if (params.cashfreeOrderId) {
       const existing = await Transaction.findOneAndUpdate(
-        { gatewayOrderId: params.cashfreeOrderId },
         {
-          order: params.orderId,
+          gatewayOrderId: params.cashfreeOrderId,
+          customer: params.customerId,
+          kitchen: params.kitchenId,
+          amount: params.amount,
           status: "captured",
-          ...(params.cashfreePaymentId ? { transactionId: params.cashfreePaymentId } : {}),
+          order: null,
         },
+        { order: params.orderId },
         { new: true },
       );
       if (existing) return existing;
+      throw new Error("No matching verified Cashfree payment is available for this order.");
     }
 
     const config = await CashfreeService.getConfig();

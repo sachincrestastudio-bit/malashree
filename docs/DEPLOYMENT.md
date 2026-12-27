@@ -7,6 +7,23 @@ The application is optimized for containerized environments (Docker/Kubernetes).
 Ensure your production environment has the following variables securely injected (see `.env.example`).
 **Critical**: Generate a strong cryptographic string for `JWT_SECRET` and NEVER expose it.
 
+### Shadowfax deliveries
+
+Set `SHADOWFAX_CLIENT_CODE` and `SHADOWFAX_API_TOKEN` to the matching Hyperlocal Marketplace
+credentials. Set `SHADOWFAX_ENV=production` for your live account and arrange production IP
+allowlisting with Shadowfax. Staging uses separate credentials.
+
+Give Shadowfax your public HTTPS endpoint `/api/webhooks/shadowfax` and configure the
+`x-shadowfax-webhook-secret` header to match your server's `SHADOWFAX_WEBHOOK_SECRET`.
+Each kitchen needs a pickup address, coordinates and a 10-digit phone number.
+
+Open **Admin → Orders** to retry or sync Shadowfax and dispatch Pidge as a fallback.
+**Switch to Pidge** cancels an existing Shadowfax booking before pickup and waits for
+cancellation confirmation. For an unconfirmed booking, check the order number in Shadowfax.
+Use **Verify Shadowfax ID** for a booking you find or **Confirm no booking** if there is none.
+
+[Shadowfax Hyperlocal Marketplace setup](https://developer.shadowfax.in/docs/hyperlocal/marketplace/quickstart)
+
 ## 2. Docker Deployment
 
 We provide a multi-stage `Dockerfile` tailored for Next.js standalone mode.

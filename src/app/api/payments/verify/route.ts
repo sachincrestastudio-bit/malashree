@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import { PaymentService } from "@/services/finance/PaymentService";
 import { InvoiceService } from "@/services/finance/InvoiceService";
 import { InventoryService } from "@/services/inventory/InventoryService";
-import { PidgeService } from "@/services/delivery/PidgeService";
-import { SystemSetting } from "@/models/SystemSetting";
+import { ShadowfaxService } from "@/services/delivery/ShadowfaxService";
 import { Order } from "@/models/Order";
+import { Invoice } from "@/models/Invoice";
 import { getCurrentUser } from "@/actions/user";
 
 export async function POST(req: Request) {
@@ -35,7 +35,7 @@ export async function POST(req: Request) {
       razorpay_signature,
     );
 
-    if (!transaction) {
+    if (!transaction || transaction.customer.toString() !== user.id) {
       return NextResponse.json({ error: "Transaction record not found" }, { status: 404 });
     }
 
@@ -50,6 +50,19 @@ export async function POST(req: Request) {
       });
     }
 
+    if (transaction.order) {
+      const existingOrder = await Order.findById(transaction.order).lean();
+      if (existingOrder) {
+        const invoice = await Invoice.findOne({ order: existingOrder._id }).select("_id").lean();
+        return NextResponse.json({
+          success: true,
+          orderId: existingOrder._id,
+          orderNumber: existingOrder.orderNumber,
+          invoiceId: invoice?._id,
+        });
+      }
+    }
+
     // 2. Otherwise create the Order document in DB now that payment is captured
     const orderNumber = `ORD-${Date.now().toString().slice(-6)}`;
     const resolvedMethod =
@@ -59,12 +72,25 @@ export async function POST(req: Request) {
         : "upi");
 
     const order = await Order.create({
-      ...orderData,
       orderNumber,
       customer: user.id,
+      kitchen: transaction.kitchen,
+      kitchenName: orderData.kitchenName,
+      deliveryAddress: orderData.deliveryAddress,
+      deliveryDistance: orderData.deliveryDistance,
+      specialInstructions: orderData.specialInstructions,
+      items: orderData.items,
+      subtotal: orderData.subtotal,
+      deliveryFee: orderData.deliveryFee,
+      tax: orderData.tax,
+      discount: orderData.discount,
+      grandTotal: transaction.amount,
+      couponCode: orderData.couponCode,
+      estimatedDeliveryTime: orderData.estimatedDeliveryTime,
       paymentMethod: resolvedMethod,
       paymentStatus: "completed",
       orderStatus: "placed",
+      timeline: [{ status: "placed", time: new Date() }],
     });
 
     transaction.order = order._id;
@@ -79,14 +105,7 @@ export async function POST(req: Request) {
       orderData.deliveryFee || 0,
     );
 
-    try {
-      const settings = (await SystemSetting.findOne().lean()) as any;
-      if (!settings || settings.pidgeIntegrationActive !== false) {
-        await PidgeService.dispatchOrderToPidge(order._id.toString());
-      }
-    } catch (pidgeErr) {
-      console.error("[Payment Verify -> Pidge Dispatch Notice]", pidgeErr);
-    }
+    await ShadowfaxService.dispatchAutomatically(order._id.toString());
 
     return NextResponse.json({
       success: true,
