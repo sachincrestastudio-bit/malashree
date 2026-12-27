@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { PaymentService } from "@/services/finance/PaymentService";
 import { InvoiceService } from "@/services/finance/InvoiceService";
 import { InventoryService } from "@/services/inventory/InventoryService";
-import { ShadowfaxService } from "@/services/delivery/ShadowfaxService";
+import { PidgeService } from "@/services/delivery/PidgeService";
 import { Order } from "@/models/Order";
 import { Invoice } from "@/models/Invoice";
 import { getCurrentUser } from "@/actions/user";
@@ -108,7 +108,7 @@ export async function POST(req: Request) {
       orderData.deliveryFee || 0,
     );
 
-    await ShadowfaxService.dispatchAutomatically(order._id.toString());
+    await PidgeService.dispatchAutomatically(order._id.toString());
 
     return NextResponse.json({
       success: true,

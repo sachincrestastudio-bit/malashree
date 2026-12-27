@@ -1,10 +1,10 @@
 import { connectToDatabase } from "@/database/mongoose";
 import { Kitchen } from "@/models/Kitchen";
 import { Order } from "@/models/Order";
-import { Transaction } from "@/models/Transaction";
 import { User } from "@/models/User";
 import { geocodePuneAddress } from "@/lib/geocoding";
 import { withDeliveryLock } from "./DeliveryLock";
+import { verifyDeliveryPayment } from "./DeliveryPayment";
 import {
   ShadowfaxApiError,
   shadowfaxConfig,
@@ -65,30 +65,8 @@ export class ShadowfaxService {
       let requestedBooking = false;
       try {
         const { clientCode, production } = shadowfaxConfig();
-        const complimentary = order.paymentMethod === "complimentary" &&
-          order.paymentStatus === "waived" &&
-          Boolean(order.paymentWaivedBy) &&
-          String(order.paymentWaivedBy) === String(order.customer);
-        if (order.paymentStatus !== "completed" && !complimentary) {
-          throw new Error("The order payment is incomplete.");
-        }
+        const complimentary = await verifyDeliveryPayment(order, production && automatic);
         const orderValue = complimentary ? (order.paymentWaivedAmount ?? order.grandTotal) : order.grandTotal;
-        if (production && automatic && !complimentary) {
-          const verified = await Transaction.exists({
-            order: orderId,
-            customer: order.customer,
-            kitchen: order.kitchen,
-            status: "captured",
-            amount: order.grandTotal,
-            "gatewayResponse.isMock": { $ne: true },
-            $or: [
-              { "gatewayResponse.orderStatus": "PAID" },
-              { "gatewayResponse.type": "PAYMENT_SUCCESS_WEBHOOK" },
-              { gateway: "razorpay", transactionId: { $type: "string" } },
-            ],
-          });
-          if (!verified) throw new Error("A verified online payment is required for automatic dispatch.");
-        }
 
         const [kitchen, customer] = await Promise.all([
           Kitchen.findById(order.kitchen).select("name address phone location preparationTime").lean(),

@@ -48,6 +48,7 @@ const OrderSchema = new Schema(
     pidgeTrackCode: { type: String, default: null },
     pidgeCarrierName: { type: String, default: null },
     pidgeStatus: { type: String, default: null },
+    pidgeDispatchError: { type: String },
     pidgeRiderName: { type: String, default: null },
     pidgeRiderPhone: { type: String, default: null },
     pidgeDriverLat: { type: Number, default: null },

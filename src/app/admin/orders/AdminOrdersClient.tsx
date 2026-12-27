@@ -39,6 +39,7 @@ interface OrderItem {
   pidgeOrderId?: string;
   pidgeTrackingUrl?: string;
   pidgeStatus?: string;
+  pidgeDispatchError?: string;
   driverId?: string;
   driverName?: string;
 }
@@ -156,7 +157,7 @@ export default function AdminOrdersClient({
             Order <span className="italic text-emerald">Dispatch</span>
           </h2>
           <p className="text-sm text-olive-dark mt-2 italic font-light">
-            Manage Shadowfax deliveries and send an order with Pidge when needed.
+            Track Pidge deliveries and manage courier bookings.
           </p>
         </div>
 
@@ -239,6 +240,11 @@ export default function AdminOrdersClient({
                       {/* Assigned Driver / Pidge */}
                       <td className="px-5 py-4">
                         <div className="flex flex-col gap-1.5">
+                          {order.pidgeDispatchError && !order.pidgeOrderId && (
+                            <p role="status" className="max-w-56 text-xs text-olive-dark">
+                              {order.pidgeDispatchError}
+                            </p>
+                          )}
                           {shadowfax && !order.pidgeOrderId && (
                             <div className="space-y-1 text-xs text-olive-dark max-w-56">
                               <p className="font-semibold text-ink">
@@ -365,7 +371,7 @@ export default function AdminOrdersClient({
                               <button type="button" disabled={dispatchingId === order.id}
                                 onClick={() => handleDispatchPidge(order.id)} className={dispatchButton}>
                                 {dispatchingId === order.id ? <Loader2 className="size-3 animate-spin" /> : <Bike className="size-3" />}
-                                {canSwitchToPidge ? "Switch to Pidge" : "Dispatch Pidge"}
+                                {canSwitchToPidge ? "Switch to Pidge" : order.pidgeDispatchError ? "Retry Pidge" : "Dispatch Pidge"}
                               </button>
                             )}
                           </div>

@@ -7,6 +7,13 @@ The application is optimized for containerized environments (Docker/Kubernetes).
 Ensure your production environment has the following variables securely injected (see `.env.example`).
 **Critical**: Generate a strong cryptographic string for `JWT_SECRET` and NEVER expose it.
 
+### Pidge deliveries
+
+Pidge books new checkout orders automatically when its integration is enabled. Set
+`PIDGE_API_URL`, `PIDGE_USERNAME` and `PIDGE_PASSWORD` for the Pidge account, or use the
+existing Pidge settings saved in the database. Admins can check booking errors and retry
+from **Admin → Orders**.
+
 ### Shadowfax deliveries
 
 Set `SHADOWFAX_CLIENT_CODE` and `SHADOWFAX_API_TOKEN` to the matching Hyperlocal Marketplace
@@ -17,7 +24,7 @@ Give Shadowfax your public HTTPS endpoint `/api/webhooks/shadowfax` and configur
 `x-shadowfax-webhook-secret` header to match your server's `SHADOWFAX_WEBHOOK_SECRET`.
 Each kitchen needs a pickup address, coordinates and a 10-digit phone number.
 
-Open **Admin → Orders** to retry or sync Shadowfax and dispatch Pidge as a fallback.
+Open **Admin → Orders** to manage existing Shadowfax bookings or dispatch manually.
 **Switch to Pidge** cancels an existing Shadowfax booking before pickup and waits for
 cancellation confirmation. For an unconfirmed booking, check the order number in Shadowfax.
 Use **Verify Shadowfax ID** for a booking you find or **Confirm no booking** if there is none.

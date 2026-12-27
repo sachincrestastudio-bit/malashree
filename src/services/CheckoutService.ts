@@ -6,7 +6,7 @@ import { AddressService } from "./AddressService";
 import { Kitchen } from "../models/Kitchen";
 import { MenuItem } from "../models/MenuItem";
 import { User } from "../models/User";
-import { ShadowfaxService } from "./delivery/ShadowfaxService";
+import { PidgeService } from "./delivery/PidgeService";
 import { PaymentService } from "./finance/PaymentService";
 import { geocodePuneAddress } from "../lib/geocoding";
 
@@ -27,7 +27,7 @@ export class CheckoutService {
    * Orchestrates the entire checkout flow:
    * 1. Validates kitchen, cart, prices, and full delivery address + coordinates.
    * 2. Saves the Order.
-   * 3. Requests Shadowfax delivery after the order is saved.
+   * 3. Requests Pidge delivery after the order is saved.
    */
   static async processCheckout(
     user: { id: string; role: string },
@@ -192,7 +192,7 @@ export class CheckoutService {
     // 7. Clear user's DB cart
     await CartService.clearUserCart(userId, kitchenId);
 
-    await ShadowfaxService.dispatchAutomatically(newOrder._id.toString());
+    await PidgeService.dispatchAutomatically(newOrder._id.toString());
     return { order: newOrder };
   }
 }

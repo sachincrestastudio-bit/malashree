@@ -47,6 +47,7 @@ export default async function AdminOrdersPage() {
         ? `https://tracking.pidge.in/?t=${encodeURIComponent(o.pidgeTrackCode)}`
         : undefined,
     pidgeStatus: o.pidgeStatus || undefined,
+    pidgeDispatchError: o.pidgeDispatchError || undefined,
     driverId: o.driverId?._id ? o.driverId._id.toString() : undefined,
     driverName: o.driverId?.name || undefined,
   }));

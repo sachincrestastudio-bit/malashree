@@ -13,7 +13,7 @@ import mongoose from "mongoose";
 
 /**
  * Validates and places an order based on the user's cart,
- * requesting delivery from Shadowfax.
+ * requesting delivery from Pidge.
  */
 export const placeOrder = async (
   cartItems: { dishId: string; qty: number }[],

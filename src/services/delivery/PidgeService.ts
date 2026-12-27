@@ -4,6 +4,9 @@ import { SystemSetting } from "../../models/SystemSetting";
 import { Kitchen } from "../../models/Kitchen";
 import { User } from "../../models/User";
 import { extractPincode, geocodePuneAddress } from "../../lib/geocoding";
+import { withDeliveryLock } from "./DeliveryLock";
+import { DeliveryPaymentError, verifyDeliveryPayment } from "./DeliveryPayment";
+import { SHADOWFAX_BOOKING_UNKNOWN } from "./ShadowfaxService";
 
 interface PidgeAddress {
   address: string;
@@ -868,6 +871,47 @@ export class PidgeService {
   }
 
   /**
+   * Books Pidge for new checkout orders without switching an existing courier.
+   */
+  static async dispatchAutomatically(orderId: string) {
+    try {
+      await withDeliveryLock(orderId, async () => {
+        const [order, settings] = await Promise.all([
+          Order.findOne({
+            _id: orderId,
+            orderStatus: { $in: ["placed", "accepted", "preparing", "ready"] },
+            pidgeOrderId: null,
+            driverId: null,
+            $or: [
+              { "shadowfax.orderId": null, "shadowfax.status": { $ne: SHADOWFAX_BOOKING_UNKNOWN } },
+              { "shadowfax.status": "CANCELLED" },
+            ],
+          }).lean(),
+          SystemSetting.findOne().select("pidgeIntegrationActive").lean(),
+        ]);
+        if (!order || settings?.pidgeIntegrationActive === false) return;
+
+        try {
+          const { baseUrl } = await this.getConfig();
+          await verifyDeliveryPayment(order, !baseUrl.includes(".dev."));
+          await this.dispatchOrderToPidge(orderId);
+        } catch (error) {
+          console.warn("Pidge automatic dispatch failed", orderId, error instanceof Error ? error.message : "Unknown error");
+          const pidgeDispatchError = error instanceof DeliveryPaymentError
+            ? error.message
+            : "Pidge booking could not be confirmed. Check Pidge before retrying.";
+          await Order.updateOne(
+            { _id: orderId, pidgeOrderId: null },
+            { $set: { pidgeDispatchError } },
+          );
+        }
+      });
+    } catch (error) {
+      console.warn("Pidge automatic dispatch could not run", orderId, error instanceof Error ? error.message : "Unknown error");
+    }
+  }
+
+  /**
    * Synchronizes an existing order with Pidge dispatch system.
    */
   static async dispatchOrderToPidge(orderId: string) {
@@ -986,6 +1030,7 @@ export class PidgeService {
     }, async (pidgeOrderId) => {
       await Order.updateOne({ _id: orderId }, {
         $set: { pidgeOrderId, pidgeStatus: "PENDING" },
+        $unset: { pidgeDispatchError: 1 },
       });
     });
 
